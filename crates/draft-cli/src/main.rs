@@ -1,3 +1,4 @@
+mod agent;
 mod trk;
 use draft_core::{Draft, Packs, SEATS};
 use std::{hint::black_box, time::Instant};
@@ -5,6 +6,21 @@ use std::{hint::black_box, time::Instant};
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
     let mut sampler = None;
+    if args.peek().is_some_and(|arg| arg == "trk-agent") {
+        args.next();
+        let Some(seed) = args
+            .next()
+            .and_then(|v| v.parse().ok())
+            .filter(|_| args.next().is_none())
+        else {
+            usage()
+        };
+        if let Err(err) = agent::run(seed, std::io::stdin().lock(), std::io::stdout().lock()) {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.peek().is_some_and(|arg| arg == "trk") {
         args.next();
         let Some(seed) = args.next().and_then(|s| s.parse::<u64>().ok()) else {
@@ -51,6 +67,6 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("Usage: draft-cli [pods] | draft-cli trk <seed> [pods]");
+    eprintln!("Usage: draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed>");
     std::process::exit(2);
 }

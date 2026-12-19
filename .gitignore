@@ -4,3 +4,6 @@
 .env.*
 /data/raw/
 /data/cache/
+
+__pycache__/
+/runs/

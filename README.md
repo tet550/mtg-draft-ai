@@ -42,3 +42,30 @@ Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](ht
 - TRK の PremierDraft のみ。ContenderDraft を除き、各ラウンドの pick_number=0 で pack_card_ 列の合計が14枚の行を抽出。109,305件。カード順はCSVの列順で、各カードの枚数を保持します。
 - data/trk/cards.txt の先頭行をID 0とする341件の名前辞書。data/trk/packs.bin はヘッダーなし、1件につきリトルエンディアンの u16 が14個。IDはこの辞書専用です。
 - 通常のビルドでは同梱データを使用します。再生成する場合のみ Python 3.11 以降で `python3 scripts/import_trk.py` を実行してください。初回は元CSVの圧縮ファイルを data/raw に保存します。配布元が更新されてハッシュが異なる際は停止します。
+
+## LLM で席0を試す
+
+Rust に加えて Python 3.11 以上を使用します。追加の Python パッケージは不要です。リポジトリのルートで実行します。
+
+```sh
+# API不要。全員が先頭を選択する動作確認
+python3 scripts/pick.py --mock --seed 42 --picks 42
+# 実モデルを使う前に一度、MTGJSON の TRK と SDS から341枚の情報を取得
+python3 scripts/trk_cards.py
+```
+
+[MTGJSON](https://mtgjson.com/) の取得には curl が必要です。カード情報は data/cache に保存し、Git の管理対象外です。
+
+Chat Completions 互換の接続先とモデル名を明示します。以下は macOS のターミナルでローカルサーバーを使う例です。URL とモデル名は環境に合わせて変更してください。
+
+```sh
+python3 scripts/pick.py --endpoint http://127.0.0.1:8000/v1/chat/completions --model YOUR_MODEL --seed 42 --picks 1
+```
+
+- 外部接続は HTTPS のみ。Bearer 認証が必要な場合だけ環境変数 DRAFT_API_KEY を設定してください。設定中はローカルを含む指定先に送信されるため、接続先変更時は解除してください。リダイレクトと自動再試行は行いません。
+- 既定は1手。最大42手で各手1リクエストです。モデルの利用料に注意してください。任意の `--log runs/trial.jsonl` で候補ID、選択、根拠、次の方針を記録します。既存ログは上書きしません。
+- 送信内容は判断指針、セット、手番、席0の候補と取得済みカードの情報、前回の方針です。モデルは例のようにJSONだけを返します。IDは cards.txt の0始まりの行番号です。
+- 応答例は `{"card_id":41,"reason":"色マナを補う","plan":"青の軽量札を優先"}`。不正なJSON、候補外のID、空の説明、HTTPエラーでは停止します。
+- 他7席は先頭を選ぶため、現段階の用途は接続確認です。シードが同じでもモデルの回答によって後続の候補は変わります。
+
+Rust CLI の `trk-agent <seed>` は、席0の候補ID配列を標準出力に1行ずつ出し、標準入力から選択IDを1行ずつ受け取ります。EOF で途中終了できます。HTTP 通信と方針の引き継ぎは Python 側が担当します。通信テストは `python3 scripts/test_pick.py` でローカルのみで実行できます。
