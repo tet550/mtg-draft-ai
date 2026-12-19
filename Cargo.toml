@@ -1,0 +1,9 @@
+[workspace]
+members = ["crates/draft-core", "crates/draft-cli"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+
+[profile.release]
+lto = "thin"
