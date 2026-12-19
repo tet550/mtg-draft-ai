@@ -12,14 +12,26 @@ def normalize(name):
     return ''.join(c for c in name.casefold() if c.isalnum())
 
 
+RARITIES = {"common", "uncommon", "rare", "mythic"}
+
+
+def check_rarities(details):
+    for name in NAMES:
+        if details.get(name, {}).get("rarity") not in RARITIES:
+            raise ValueError(f"Missing or invalid rarity for {name}. Run python3 scripts/trk_cards.py")
+
+
 def build(cards):
     by_name = {}
-    for card in cards:
+    # For TRK/SDS prefer base collector numbers over alternate treatments.
+    for card in sorted(cards, key=lambda c: int(c["number"]) if c["number"].isdigit() else float("inf")):
         key = normalize(card["name"])
         by_name.setdefault(key, {k: card[k] for k in
-                                  ('manaCost', 'type', 'text', 'power', 'toughness', 'loyalty', 'colors')
+                                  ('manaCost', 'type', 'text', 'power', 'toughness', 'loyalty', 'colors', 'rarity')
                                   if k in card})
-    return {name: by_name[normalize(name)] for name in NAMES}
+    result = {name: by_name[normalize(name)] for name in NAMES}
+    check_rarities(result)
+    return result
 
 
 if __name__ == '__main__':

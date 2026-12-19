@@ -50,11 +50,13 @@ Rust に加えて Python 3.11 以上を使用します。追加の Python パッ
 ```sh
 # API不要。全員が先頭を選択する動作確認
 python3 scripts/pick.py --mock --seed 42 --picks 42
-# 実モデルを使う前に一度、MTGJSON の TRK と SDS から341枚の情報を取得
+# 初回および rarity 未対応の旧キャッシュから更新する際に、MTGJSON の TRK と SDS から341枚の情報を取得
 python3 scripts/trk_cards.py
 ```
 
 [MTGJSON](https://mtgjson.com/) の取得には curl が必要です。カード情報は data/cache に保存し、Git の管理対象外です。
+
+各カードの `rarity` は `common`、`uncommon`、`rare`、`mythic` のいずれかです。現在の候補 `pack` と取得済みの `pool` の両方に含めます。同名の別印刷は小さい通常のコレクター番号を優先します。特定のパックでの出現率や印刷仕様を表す値ではありません。
 
 Chat Completions 互換の接続先とモデル名を明示します。以下は macOS のターミナルでローカルサーバーを使う例です。URL とモデル名は環境に合わせて変更してください。
 
