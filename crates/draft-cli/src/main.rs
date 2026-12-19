@@ -1,8 +1,25 @@
+mod trk;
 use draft_core::{Draft, Packs, SEATS};
 use std::{hint::black_box, time::Instant};
 
 fn main() {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    let mut sampler = None;
+    if args.peek().is_some_and(|arg| arg == "trk") {
+        args.next();
+        let Some(seed) = args.next().and_then(|s| s.parse::<u64>().ok()) else {
+            usage()
+        };
+        if args.peek().is_none() {
+            return trk::preview(seed);
+        }
+        sampler = Some(trk::Sampler(seed));
+    }
+    let label = if sampler.is_some() {
+        "TRK"
+    } else {
+        "synthetic"
+    };
     let Some(count) = args
         .next()
         .unwrap_or_else(|| "10000".into())
@@ -10,15 +27,17 @@ fn main() {
         .ok()
         .filter(|&n| n > 0 && args.next().is_none())
     else {
-        eprintln!("Usage: draft-cli [positive number of pods]");
-        std::process::exit(2);
+        usage()
     };
     let packs: Packs<14> = std::array::from_fn(|r| {
         std::array::from_fn(|s| std::array::from_fn(|i| ((r * SEATS + s) * 14 + i) as u16))
     });
     let start = Instant::now();
     for _ in 0..count {
-        let mut draft = Draft::new(black_box(packs));
+        let mut draft = Draft::new(black_box(match &mut sampler {
+            Some(s) => s.pod(),
+            None => packs,
+        }));
         while !draft.finished() {
             let picks = draft.advance(black_box([0; SEATS])).unwrap();
             black_box(picks);
@@ -26,7 +45,12 @@ fn main() {
     }
     let elapsed = start.elapsed().as_secs_f64();
     println!(
-        "synthetic 8x3x14, first-slot picks: {count} pods in {elapsed:.4}s ({:.0} pods/s)",
+        "{label} 8x3x14, first-slot picks: {count} pods in {elapsed:.4}s ({:.0} pods/s)",
         f64::from(count) / elapsed
     );
+}
+
+fn usage() -> ! {
+    eprintln!("Usage: draft-cli [pods] | draft-cli trk <seed> [pods]");
+    std::process::exit(2);
 }
