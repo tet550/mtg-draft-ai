@@ -8,9 +8,9 @@ from statistics import correlation, fmean, pvariance
 from trk_cards import ROOT, CACHE, NAMES
 
 DATA = ROOT/'data/trk'
-PRIOR = ('grade','gross','board','hand','exchange','later')
+PRIOR = ('grade','floor','base','ceiling','gross','board','hand','exchange','later')
 OBSERVED = ('gih','oh','gd','iwd','alsa','ata')
-GUIDE = ('card_reference はTRK非土地カード間の相対値。gradeは事前採用評価、grossは総価値、'
+GUIDE = ('card_reference はTRK非土地カード間の相対値。gradeは一次採用評価、floor/base/ceilingは二次評価の条件不足/標準/好条件の見積もり、grossは総価値、'
          'board/hand/exchange/laterは盤面・手札・交換・将来の事前推定。'
          'gih/oh/gdは手札・初手・途中ドロー時の勝率、iwdは手札と未ドローの勝率差。'
          'alsa/ataは最終目撃順・取得順で低いほど早い。実績には色や採用の偏りがある。'
@@ -55,6 +55,9 @@ def load(keys):
         from card_value import card
         for n in out:
             item = card(n)
+            if set(keys)&{'floor','base','ceiling'}:
+                from conditional import prior
+                item.update(prior(n))
             out[n].update({k:(item[k],None) for k in keys if k in item})
     if 'alsa' in keys:
         with (DATA/'alsa.tsv').open(encoding='utf8') as f:

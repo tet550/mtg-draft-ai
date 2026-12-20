@@ -89,6 +89,9 @@ def run(args):
         for step in range(args.picks):
             pack = json.loads(proc.stdout.readline())
             state = observation(step, pack, pool, plan, details)
+            if args.conditional:
+                from conditional import evidence
+                state['conditional'] = evidence({NAMES[i]:n for i,n in pool.items()},[NAMES[i] for i in pack])
             if args.set_prior:
                 state['set_prior'] = set_analysis.context({NAMES[i]:n for i,n in pool.items()},
                                                           [NAMES[i] for i in pack])
@@ -107,6 +110,8 @@ def run(args):
             print(f"{label} [{selected}] {NAMES[selected]} | {decision['reason']} | {plan}", flush=True)
             if output:
                 row = dict(seed=args.seed, bots=args.bots, model=args.model or "mock", step=label, pack=pack, **decision)
+                if args.conditional:
+                    row['conditional'] = state['conditional']
                 if args.set_prior:
                     row['set_prior'] = state['set_prior']
                 if args.card_metrics:
@@ -129,6 +134,7 @@ if __name__ == "__main__":
     parser.add_argument("--picks", type=int, default=1)
     parser.add_argument("--log", type=Path)
     parser.add_argument('--set-prior', action='store_true', help='Include TRK mechanic and combo context')
+    parser.add_argument('--conditional',action='store_true',help='TRK-v2 context-dependent grade bands')
     card_metrics.options(parser)
     args = parser.parse_args()
     if bool(args.model) != bool(args.endpoint) or not 1 <= args.picks <= 42 or not 0 <= args.seed < 2**64:
