@@ -16,7 +16,7 @@ class StrategyTest(unittest.TestCase):
         for k, metric in zip('AB', ('t2_body_then_t3_body', 't2_body_then_t3_noncreature')):
             self.plans[k] = dict(type='tempo',plan='attack',cards=['Body'],limit='no combat',
                                  primary=[dict(id='t2_body',why='early'),dict(id=metric,why='follow')],
-                                 risk=dict(id='t3_noncreature_given_t2_body',why='support'))
+                                 risk=dict(id='t2_body_then_t3_noncreature' if k=='A' else 't2_body_then_t3_body',why='alternative'))
 
     @staticmethod
     def answer(data, winner):

@@ -40,13 +40,19 @@ class ReferenceTest(unittest.TestCase):
                     tempo=dict(play=tempo_values, draw=tempo_values))
         state = dict(format='TRK Premier Draft', scope='', cards={}, A=side)
         raw = strategy.raw_metrics(side)
-        excluded = strategy.LAND_DIAGNOSTICS | set(strategy.SPECIAL_DEFENSE)
         self.assertEqual(len(raw),41)
         for full in (True,False):
             request = strategy.request(state,'A',full=full)
-            self.assertEqual(set(request['catalog']), set(raw)-excluded)
+            self.assertEqual(set(request['catalog']), strategy.DEFAULT_METRICS)
             self.assertNotIn('defend_menace',request['scope'])
-        self.assertEqual(len(strategy.metrics(side)),36)
+        self.assertEqual(len(strategy.metrics(side)),14)
+        self.assertTrue({'power8_t4','attack_large','positive_power_t2','early_response',
+                         't4_four_lands','defend_small'}.isdisjoint(strategy.metrics(side)))
+        minimal = dict(side)
+        del minimal['tempo'], minimal['axes']
+        self.assertEqual(strategy.request(dict(state,A=minimal),'A',full=True)['catalog'],
+                         request['catalog'])
+        self.assertEqual(len(strategy.metrics(minimal)),5)
         with patch.dict(strategy.SET_DEFENSE, {'TRK':{'defend_menace'}}):
             self.assertIn('defend_menace',strategy.request(state,'A')['catalog'])
             self.assertNotIn('defend_trample',strategy.metrics(side))

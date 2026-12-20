@@ -37,7 +37,7 @@ key_differenceには結論を左右する具体的なカードの働き、counte
 JSONに assessments を追加し、A/Bごとにmetricsと同じキーで、各仮説と構成の関係を短く説明する。
 例 {"assessments":{"A":{"指標名":"カードから見た根拠や留保"},"B":{"指標名":"評価"}}}"""
 
-AXES = dict(development='展開', attack='6盤面の突破', defense='6盤面での防御',
+AXES = dict(development='4Tまでの使用マナ・複数呪文・3Tパワーの総合', attack='6盤面の平均貫通打点に基づく突破力', defense='6盤面で防ぐ平均打点に基づく防御力',
             resources='手札補充・再利用・手札破壊の概算', interaction='除去・妨害の概算', early_response='2T対応と2T→3T連続対応の平均')
 EARLY = dict(t2_body='2T生物', t2_body_then_t3_body='2T生物→3T生物',
              t2_body_then_t3_noncreature='2T生物→3T非生物呪文',
@@ -46,7 +46,19 @@ EARLY = dict(t2_body='2T生物', t2_body_then_t3_body='2T生物→3T生物',
 
 
 # Keep raw diagnostic distributions independent of the judge's candidate list.
-LAND_DIAGNOSTICS = {'t3_three_lands', 't4_four_lands', 't5_five_lands'}
+DEFAULT_METRICS = frozenset({
+    't2_body', 't2_body_then_t3_body', 't2_body_then_t3_noncreature',
+    't2_interaction', 't2_response',
+    'development', 'multi_spell', 'power_t4',
+    'attack', 'evasion_standard', 'defense', 'defend_air',
+    'resources', 'interaction',
+})
+TEMPO_LABELS = {
+    'multi_spell': '4Tまでに同じターンに2呪文以上を使う割合',
+    'power_t4': '4T終了時の推定総パワーの平均（攻撃可能とは限らない）',
+    'evasion_standard': '2/2と3/3に対して回避能力等で増える平均貫通打点',
+    'defend_air': '飛行2/2と到達2/4の総攻撃から防げる平均打点',
+}
 SPECIAL_DEFENSE = {
     'defend_trample': '5/5トランプルから防げる平均打点',
     'defend_menace': '3/3威迫から防げる平均打点',
@@ -55,9 +67,8 @@ SET_DEFENSE = {'TRK': frozenset()}
 
 
 def available(key, expansion):
-    if key in LAND_DIAGNOSTICS:
-        return False
-    return key not in SPECIAL_DEFENSE or key in SET_DEFENSE.get(expansion, ())
+    return key in DEFAULT_METRICS or (
+        key in SPECIAL_DEFENSE and key in SET_DEFENSE.get(expansion, ()))
 
 
 def raw_metrics(side):
@@ -74,7 +85,7 @@ def raw_metrics(side):
     if 'tempo' in side:
         for key in tempo.FIELDS + tempo.COMBAT:
             values = {s: side['tempo'][s][key] for s in ('play','draw')}
-            out[key] = (SPECIAL_DEFENSE.get(key, '定義はscope参照'), values)
+            out[key] = (TEMPO_LABELS.get(key, SPECIAL_DEFENSE.get(key, key)), values)
     return out
 
 
@@ -87,9 +98,8 @@ def request(state, label, *, full=False):
     expansion = state['format'].split()[0]
     catalog = {k: desc for k,(desc,_) in metrics(side, expansion).items()}
     if full:
-        catalog.update(AXES)
-        catalog.update({k: SPECIAL_DEFENSE.get(k, '定義はscope参照')
-                        for k in tempo.FIELDS + tempo.COMBAT if available(k, expansion)})
+        catalog.update({k: desc for k,desc in (AXES | TEMPO_LABELS | SPECIAL_DEFENSE).items()
+                        if available(k, expansion)})
     return dict(format=state['format'], scope=state['scope'] + (tempo.SCOPE if full else ''),
                 deck={k: side[k] for k in ('list','creatures','noncreature_spells','curve_0_to_6plus')},
                 cards={n: state['cards'][n] for n in side['list']},

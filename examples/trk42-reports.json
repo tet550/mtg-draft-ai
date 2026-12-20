@@ -21,7 +21,7 @@
       },
       "B": {
         "t2_body_then_t3_noncreature": "Jockeyから科学船につながれば攻撃可能。毎回は期待しにくい。",
-        "defend_standard": "Jockeyは呪文がなくても地上を守れる。配備でタップすると守りに穴が空く。",
+        "defense": "Jockeyは呪文がなくても地上を守れる。配備でタップすると守りに穴が空く。",
         "interaction": "妨害が薄く、Maroonedが間に合わない大型が課題。"
       }
     }
@@ -42,7 +42,7 @@
     "uncertainty": "実際の相手の速さが不明",
     "assessments": {
       "A": {
-        "defend_standard": "地上の守りは青赤として一般的で、Jockeyを配備に使うタイミングが重要。",
+        "defense": "Jockeyを配備に使うと地上の守りが薄くなり、飛行には別の対策も必要。",
         "t2_body_then_t3_noncreature": "防衛解除には呪文が必要だが、後続が来なくても守備には使える。",
         "interaction": "妨害を削った分、飛行など地上を迂回する脅威には弱い。"
       },

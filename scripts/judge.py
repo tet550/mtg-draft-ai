@@ -170,7 +170,7 @@ def evidence(a, b, details, seed, trials):
     draws = list(sample(seed, trials))
     common = sorted((a & b).elements())
     return dict(format="TRK Premier Draft", trials=trials,
-                scope="先手play・後手draw、無作為7枚、マリガン・初手補正なし。givenのみT2生物が可能な試行が分母、それ以外は全試行。"
+                scope="先手play・後手draw、無作為7枚、マリガン・初手補正なし。"
                       "T2生物とT3後続は手札から支払い可能な組がある割合。実際のプレイ方針や誘発率ではない。"
                       "基本土地のみ。対象、戦闘、能力、追加ドロー等は未処理。Xはカーブで0、通常の行動判定から除外。"+early.SCOPE,
                 cards={n: details[n] for n in sorted(set(a) | set(b))},
