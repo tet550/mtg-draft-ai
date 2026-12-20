@@ -295,3 +295,34 @@ python3 scripts/benchmark_card_value.py data/raw/game_data_public.TRK.PremierDra
 ```
 
 2026-12-08版の1,390デッキでデッキ勝率とのPearson相関は gross −0.003、grade +0.092。色・ランク・過去勝率区分の各集団内で平均との差を取った1,088件では +0.018、+0.056。上記189組で高勝数側が上回った組数は101.5、105（同値0.5）。gross と非土地平均マナ総量の相関は +0.644。重いカードへの偏りがあるため、総合点への直接加算は避けます。既存標本での探索的な比較です。
+
+### 個別カードの参考指標を選択する
+
+`pick.py` と `judge.py` は、指定がなければカードの参考指標を追加しません。両方に同じオプションを使えます。
+
+| オプション例 | 参照する情報 |
+|---|---|
+| `--card-metrics grade,gross` | TRK-v1の事前採用評価と総価値のみ |
+| `--card-metrics board,hand,exchange,later` | 事前評価の内訳のみ |
+| `--card-metrics gih,iwd --min-samples 300` | 各指標300件以上の実績のみ |
+| `--card-metrics grade,gih,oh,gd,alsa,ata` | 選択した事前評価と実績を併用 |
+
+ピックではパックと取得済みプール、比較では戦略分類が済んだ後の両デッキに限り、非土地の `card_reference` を追加します。デッキの14指標とは別に選べます。モデルには非土地カード種ごとの平均・母分散から求めた5段階の相対値を渡します。基準が30種未満なら判定を保留します。選択時の事前値は単体版で、40枚デッキ用の探索補正は適用しません。既存のRust Botや固定配点には影響しません。未知セットを想定した検証では実績項目を外してください。既存のBotやTRKの基準分布自体は実績由来です。
+
+```sh
+# 事前値のみで入力の組み立てを確認。mockは先頭を取得する
+python3 scripts/pick.py --mock --picks 42 --card-metrics grade,gross --log runs/prior.jsonl
+# 保存した戦略を使い比較入力を作成
+target/release/draft-cli trk-deck 42 0 | python3 scripts/judge.py --plans examples/trk42-plans.json --card-metrics grade,gih,iwd
+# カード別の数値と件数を確認
+python3 scripts/card_metrics.py --card-metrics grade,gih,iwd "Kobayashi Maru Scenario" "The Naked Time"
+# 非土地1種1票のPearson相関。--group-by は all / rarity / color / mana
+python3 scripts/card_metrics.py --card-metrics grade,gih,alsa
+python3 scripts/card_metrics.py --card-metrics grade,gih --group-by rarity
+# 上記の17Lands公開CSVから集計表を再生成
+python3 scripts/build_card_stats.py data/raw/game_data_public.TRK.PremierDraftCombined.csv.gz --drafts data/raw/trk.csv.gz
+```
+
+[data/trk/card_stats.tsv](data/trk/card_stats.tsv) は上記17Landsの2026-12-08版（CC BY 4.0）からPremierDraftのみを再集計したものです。完走や土地枚数の制約は設けません。OHは初手、GDは途中ドロー、GIHは両者合計で、同じ試合の複数枚も数えます。サーチ列は加えません。GNDは各試合でデッキ枚数からOHとGDを引いた残り（最低0）。IWDはGIH勝率とGND勝率の差です。再ドローや集計期間などによりサイト表示と一致しない場合があります。ATAは1始まりの平均取得順、ALSAは既存のalsa.tsvを使います。どちらも小さいほど早い手順です。
+
+生の勝率と差は割合（0.01が1ポイント）です。最低件数は既定100、IWDはGIH・GNDの少ない方を使用します。不足は個別表示でnull、相関ではペアごとに除外します。事前値には件数制限がありません。色・レアリティ別集計はカード本文キャッシュを使用します。既知セットの相関は未知セットでの精度を保証しません。

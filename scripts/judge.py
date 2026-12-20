@@ -10,6 +10,7 @@ import re
 import sys
 
 import early
+import card_metrics
 import tempo
 import ratings
 import strategy
@@ -205,7 +206,7 @@ def review(state, ask):
                 original=reports[0], swapped=reports[1])
 
 
-def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=False):
+def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=False, card_keys=(), min_samples=100):
     classification = strategy.CLASSIFY if diagnostics and 'axes' in state['A'] else strategy.BASIC_CLASSIFY
     decision_prompt = PROMPT + '\n' + strategy.SELECTIVE
     if plans is None and ask is None:
@@ -221,6 +222,9 @@ def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=Fals
         return plans[label] if plans is not None else ask(classification, data)
 
     selected = strategy.prepare(state, classify, legacy=plans is not None, diagnostics=diagnostics)
+    if card_keys:
+        selected['cards'] = card_metrics.attach(selected['cards'],card_keys,min_samples)
+        selected['scope'] += ' '+card_metrics.GUIDE
     scores = {}
     if diagnostics and 'axes' in state['A']:
         for label in 'AB':
@@ -272,6 +276,7 @@ def main():
     parser.add_argument('--reports', type=Path, help='Validate two offline reports with --plans')
     parser.add_argument('--endpoint')
     parser.add_argument('--model')
+    card_metrics.options(parser)
     args = parser.parse_args()
     if args.reports and (not args.plans or args.endpoint):
         parser.error('--reports requires --plans and offline mode')
@@ -302,7 +307,8 @@ def main():
         reports = json.loads(args.reports.read_text(encoding='utf8')) if args.reports else None
         if (args.plans and plans is None) or (args.reports and reports is None):
             raise ValueError("Expected non-null plans and reports")
-        result = staged_review(state, ask if args.endpoint else None, plans, reports, diagnostics=args.diagnostics)
+        result = staged_review(state, ask if args.endpoint else None, plans, reports, diagnostics=args.diagnostics,
+                               card_keys=args.card_metrics, min_samples=args.min_samples)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, KeyError, IndexError) as err:
         sys.exit(f"Review failed: {err}")

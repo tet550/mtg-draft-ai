@@ -1,5 +1,6 @@
 """Run one TRK seat through an explicit Chat Completions endpoint or offline mock."""
 import argparse
+import card_metrics
 from collections import Counter
 from contextlib import nullcontext
 import http.client
@@ -69,6 +70,9 @@ def run(args):
     details = json.loads(CACHE.read_text(encoding="utf8")) if CACHE.exists() else {}
     if args.endpoint:
         check_rarities(details)
+    if args.card_metrics:
+        check_rarities(details)
+        details = card_metrics.attach(details,args.card_metrics,args.min_samples)
     command = ["cargo", "run", "--quiet", "--release", "--locked", "-p", "draft-cli",
                "--", "trk-agent", str(args.seed), args.bots]
     pool = Counter()
@@ -84,6 +88,8 @@ def run(args):
         for step in range(args.picks):
             pack = json.loads(proc.stdout.readline())
             state = observation(step, pack, pool, plan, details)
+            if args.card_metrics:
+                state['card_reference_guide'] = card_metrics.GUIDE
             if args.mock:
                 answer = {"card_id": pack[0], "reason": "先頭を選択", "plan": "オフライン動作確認"}
             else:
@@ -97,6 +103,9 @@ def run(args):
             print(f"{label} [{selected}] {NAMES[selected]} | {decision['reason']} | {plan}", flush=True)
             if output:
                 row = dict(seed=args.seed, bots=args.bots, model=args.model or "mock", step=label, pack=pack, **decision)
+                if args.card_metrics:
+                    row.update(card_metrics=args.card_metrics,min_samples=args.min_samples,
+                               references={c['id']:c.get('card_reference') for c in state['pack']})
                 print(json.dumps(row, ensure_ascii=False), file=output, flush=True)
         proc.stdin.close()
         if proc.wait():
@@ -113,6 +122,7 @@ if __name__ == "__main__":
     parser.add_argument("--bots", choices=["alsa-color", "alsa", "first"], default="alsa-color")
     parser.add_argument("--picks", type=int, default=1)
     parser.add_argument("--log", type=Path)
+    card_metrics.options(parser)
     args = parser.parse_args()
     if bool(args.model) != bool(args.endpoint) or not 1 <= args.picks <= 42 or not 0 <= args.seed < 2**64:
         parser.error("Use --mock or --endpoint URL --model NAME, 1..42 picks and a u64 seed")
