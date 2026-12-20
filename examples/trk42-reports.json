@@ -1,0 +1,56 @@
+[
+  {
+    "winner": "B",
+    "plan_A": "妨害と手札差を飛行につなぐ",
+    "plan_B": "防衛と呪文で盤面を確保する",
+    "key_difference": "Bは軽量ブロッカーを置いてもドロー付き宇宙船を展開できる",
+    "cards": [
+      "Starfleet Spanner Jockey",
+      "Suurok-Class Science Vessel"
+    ],
+    "fast_opponent": "Bの3/3防衛が有効",
+    "stalled_board": "Aの呪文回収が有効",
+    "removal_heavy": "Aは回収で息切れしにくい",
+    "counterargument": "遅い環境ではAの補充が勝る",
+    "uncertainty": "配備の機会は未計測",
+    "assessments": {
+      "A": {
+        "resources": "68点で手札補充が豊富",
+        "interaction": "57点で妨害は平均以上",
+        "t2_body": "先手24%と初動に生物を置きにくいが軽い除去もある"
+      },
+      "B": {
+        "t2_body_then_t3_noncreature": "先手36%でつながる。防衛解除自体の率ではない",
+        "defend_standard": "先手で5点中約3.9点を防ぎやすい",
+        "interaction": "50点に近く妨害が最低限残る"
+      }
+    }
+  },
+  {
+    "winner": "A",
+    "plan_A": "防衛生物を配備にも使う",
+    "plan_B": "除去で凌いで手札差で勝つ",
+    "key_difference": "Aは序盤に守備を確保して後半に宇宙船を活用できる",
+    "cards": [
+      "Starfleet Spanner Jockey",
+      "Those Old Scientists"
+    ],
+    "fast_opponent": "Aの防衛を評価",
+    "stalled_board": "Bは手札を整えられる",
+    "removal_heavy": "Bの回収が有効",
+    "counterargument": "地上戦が少なければBが優位",
+    "uncertainty": "実際の相手の速さが不明",
+    "assessments": {
+      "A": {
+        "defend_standard": "後手で4点以上防止できる見込み",
+        "t2_body_then_t3_noncreature": "後手46%で初動から非生物をつなげられる",
+        "interaction": "妨害は標本平均付近"
+      },
+      "B": {
+        "resources": "補充の余力は大きい",
+        "interaction": "57点で時間を稼げる",
+        "t2_body": "後手でも生物展開は3割弱"
+      }
+    }
+  }
+]

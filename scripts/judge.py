@@ -10,6 +10,7 @@ import sys
 
 import tempo
 import ratings
+import strategy
 
 from pick import complete
 from trk_cards import CACHE
@@ -184,11 +185,38 @@ def review(state, ask):
         if not isinstance(reply.get('cards'), list) or not reply['cards'] or not all(
                 isinstance(n,str) and n in state['cards'] for n in reply['cards']):
             raise ValueError("Expected card names in the supplied decks")
+        if 'strategy' in data['A']:
+            strategy.check_assessments(data, reply)
         reports.append(reply)
     first, second = (r['winner'] for r in reports)
     mapped = {'A':'B','B':'A'}.get(second,second)
     return dict(verdict=first if first == mapped else 'inconsistent',
                 original=reports[0], swapped=reports[1])
+
+
+def staged_review(state, ask=None, plans=None, reports=None):
+    decision_prompt = PROMPT + '\n' + strategy.SELECTIVE
+    if plans is None and ask is None:
+        return dict(classification={label: strategy.request(state, label) for label in 'AB'},
+                    classification_system=strategy.CLASSIFY, system=decision_prompt, evidence=state)
+    if plans is not None and (not isinstance(plans, dict) or set(plans) != {'A', 'B'}):
+        raise ValueError('Expected strategy JSON keyed by A and B')
+
+    def classify(label, data):
+        return plans[label] if plans is not None else ask(strategy.CLASSIFY, data)
+
+    selected = strategy.prepare(state, classify)
+    if reports is not None:
+        if not isinstance(reports, list) or len(reports) != 2:
+            raise ValueError('Expected two reports in original and swapped order')
+        answers = iter(reports)
+        result = review(selected, lambda _: next(answers))
+    elif ask is None:
+        return dict(system=decision_prompt, original=selected, swapped=reverse(selected))
+    else:
+        result = review(selected, lambda data: ask(decision_prompt, data))
+    result['profiles'] = {label: selected[label] for label in 'AB'}
+    return result
 
 
 def main():
@@ -198,9 +226,13 @@ def main():
     parser.add_argument('--trials', type=int, default=20000)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--no-tempo', action='store_true', help='Skip the Rust T4 simulation')
+    parser.add_argument('--plans', type=Path, help='Reuse classifications keyed by A and B')
+    parser.add_argument('--reports', type=Path, help='Validate two offline reports with --plans')
     parser.add_argument('--endpoint')
     parser.add_argument('--model')
     args = parser.parse_args()
+    if args.reports and (not args.plans or args.endpoint):
+        parser.error('--reports requires --plans and offline mode')
     if bool(args.a) != bool(args.b):
         parser.error("Provide two deck paths or pipe the output of trk-deck")
     if bool(args.endpoint) != bool(args.model):
@@ -221,10 +253,14 @@ def main():
                 side = state[label]
                 profile = ratings.evaluate(deck, side['tempo'])
                 side['axes'] = {name: profile[name] for name in ratings.GROUPS}
-        if args.endpoint:
-            result = review(state, lambda data: complete(args.endpoint,args.model,data,system=PROMPT))
-        else:
-            result = dict(system=PROMPT, evidence=state)
+        def ask(system, data):
+            return complete(args.endpoint, args.model, data, system=system)
+
+        plans = json.loads(args.plans.read_text(encoding='utf8')) if args.plans else None
+        reports = json.loads(args.reports.read_text(encoding='utf8')) if args.reports else None
+        if (args.plans and plans is None) or (args.reports and reports is None):
+            raise ValueError("Expected non-null plans and reports")
+        result = staged_review(state, ask if args.endpoint else None, plans, reports)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, KeyError, IndexError) as err:
         sys.exit(f"Review failed: {err}")

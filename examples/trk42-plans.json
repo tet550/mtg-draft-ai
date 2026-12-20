@@ -1,0 +1,49 @@
+{
+  "A": {
+    "type": "青赤スペル・コントロール",
+    "plan": "妨害で時間を稼ぎ、ドローを重ねて宇宙船と大型で勝つ",
+    "cards": [
+      "Mr. Spock, Science Officer",
+      "Those Old Scientists",
+      "Suurok-Class Science Vessel"
+    ],
+    "limit": "追加ドローや宇宙船の配備は簡易戦闘に反映されない",
+    "primary": [
+      {
+        "id": "resources",
+        "why": "消耗戦に入ったときに手札を維持できるか"
+      },
+      {
+        "id": "interaction",
+        "why": "大型を出すまで干渉を続けられるか"
+      }
+    ],
+    "risk": {
+      "id": "t2_body",
+      "why": "軽いブロッカーを確保できるか"
+    }
+  },
+  "B": {
+    "type": "青赤スペル・ミッドレンジ",
+    "plan": "軽量の防衛生物で地上を支え、非生物呪文から攻撃か配備へ移る",
+    "cards": [
+      "Starfleet Spanner Jockey",
+      "Suurok-Class Science Vessel"
+    ],
+    "limit": "呪文を唱えると防衛が外れる点や配備は戦闘に未反映",
+    "primary": [
+      {
+        "id": "t2_body_then_t3_noncreature",
+        "why": "展開後に非生物を続けられるか"
+      },
+      {
+        "id": "defend_standard",
+        "why": "配備に回す前に地上を止められるか"
+      }
+    ],
+    "risk": {
+      "id": "interaction",
+      "why": "生物優先で妨害が不足していないか"
+    }
+  }
+}
