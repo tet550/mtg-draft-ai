@@ -1,0 +1,47 @@
+"""Individually assigned TRK priors. No role weights or game statistics."""
+import csv
+from card_value import DATA, KINDS
+from trk_mechanics import PLANS
+
+POSTURES = ('pressure','balanced','attrition')
+PATH = DATA/'prior/type_values.tsv'
+GUIDE = ('pressureは速攻、balancedは中速、attritionは消耗戦。個別事前値は0〜5。'
+         '0は通常採用困難、2は穴埋め、3は標準、4は優先、5は最上位。'
+         '戦略別の値はその戦略が機能する前提の置換値。未評価の組はそのタイプの基準行allを使う。'
+         '戦略が機能しない場合は基準行も参照。最大値選択や合算、個別指標との二重加点はしない。'
+         '実際の構成と本文から補正理由を説明する。')
+
+
+def load(path=PATH):
+    table = {}
+    with path.open(encoding='utf8') as stream:
+        for row in csv.DictReader(stream, delimiter='\t'):
+            name,key = row['name'],row['plan']
+            values = {k:float(row[k]) for k in POSTURES}
+            reason = row['reason'].strip()
+            if (KINDS.get(name) not in ('creature','spell') or key in table.get(name,{})
+                    or (key!='all' and (key not in PLANS or not reason))
+                    or any(v*2 not in range(11) for v in values.values())):
+                raise ValueError(f'Invalid TRK type value: {name} / {key}')
+            table.setdefault(name,{})[key] = dict(values,reason=reason) if reason else values
+    if {n for n,rows in table.items() if 'all' in rows} != {n for n,k in KINDS.items() if k!='land'}:
+        raise ValueError('Incomplete TRK type values')
+    return table
+
+
+TABLE = load()
+
+
+def matrix(names):
+    return {n:TABLE[n] for n in names if KINDS[n]!='land'}
+
+
+def selected(deck, posture, key):
+    result = {}
+    for n,rows in matrix(deck).items():
+        source = key if key in rows else 'all'
+        row = rows[source]
+        result[n] = dict(copies=deck[n],value=row[posture],source=source)
+        if source!='all':
+            result[n].update(baseline=rows['all'][posture],reason=row['reason'])
+    return result

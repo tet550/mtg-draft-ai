@@ -30,10 +30,9 @@ def main():
     report('pass',passed)
     # Predeclare the UR reference. No retrospective best-plan selection.
     ur = {i:fit.profile(decks[i]) for i in passed if set(rows[i][0])==set('UR')}
-    for key,get in [('spells',lambda d:d['fit'].get('spells',{}).get('pct',0)),
-                    ('early_bodies',lambda d:d['roles']['early_bodies']['pct'])]:
-        for full in (True,False):
-            report(key+('_full' if full else '_short'),[i for i,d in ur.items() if (get(d)==100)==full])
+    full = {i for i,d in ur.items() if d['fit']['spells']['pct']==100}
+    report('spells_full',full)
+    report('spells_short',ur.keys()-full)
 
 
 if __name__=='__main__':

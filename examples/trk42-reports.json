@@ -16,11 +16,11 @@
     "assessments": {
       "A": {
         "fit": "非生物9枚に報酬3枚。科学船で引き直しながら誘発を狙える。",
-        "roles": "軽量生物は2枚。Plasma Cascadeで序盤を補えるが、補充にマナを割く隙が必要。"
+        "card_values": "Those Old Scientistsは消耗戦のスペル型で4。回収対象が豊富だが、序盤は盤面を作れない。"
       },
       "B": {
         "fit": "報酬5枚に非生物7枚。Jockeyの防衛解除と配備が競合し得る。",
-        "roles": "軽量生物4枚。Jockeyは防衛のままでも序盤を支え、科学船の配備にも使える。"
+        "card_values": "Starfleet Spanner Jockeyは中速スペル型で3.5。防御は安定するが、非生物7枚では攻撃参加が不安定。"
       }
     }
   },
@@ -41,11 +41,11 @@
     "assessments": {
       "A": {
         "fit": "報酬5枚に非生物7枚。Jockeyの防衛解除と配備が競合し得る。",
-        "roles": "軽量生物4枚。Jockeyは防衛のままでも序盤を支え、科学船の配備にも使える。"
+        "card_values": "Starfleet Spanner Jockeyは中速スペル型で3.5。防御は安定するが、非生物7枚では攻撃参加が不安定。"
       },
       "B": {
         "fit": "非生物9枚に報酬3枚。科学船で引き直しながら誘発を狙える。",
-        "roles": "軽量生物は2枚。Plasma Cascadeで序盤を補えるが、補充にマナを割く隙が必要。"
+        "card_values": "Those Old Scientistsは消耗戦のスペル型で4。回収対象が豊富だが、序盤は盤面を作れない。"
       }
     }
   }

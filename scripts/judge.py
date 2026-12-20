@@ -199,8 +199,8 @@ def review(state, ask):
             assessments = reply.get('assessments')
             if not isinstance(assessments,dict) or not all(
                     isinstance(assessments.get(k),dict) and
-                    all(strategy.text(assessments[k].get(m)) for m in ('fit','roles')) for k in 'AB'):
-                raise ValueError('Assess fit and roles for both decks')
+                    all(strategy.text(assessments[k].get(m)) for m in ('fit','card_values')) for k in 'AB'):
+                raise ValueError('Assess fit and card values for both decks')
         elif 'strategy' in data['A']:
             strategy.check_assessments(data, reply)
         if 'conditional' in data['A']:
