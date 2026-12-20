@@ -326,3 +326,27 @@ python3 scripts/build_card_stats.py data/raw/game_data_public.TRK.PremierDraftCo
 [data/trk/card_stats.tsv](data/trk/card_stats.tsv) は上記17Landsの2026-12-08版（CC BY 4.0）からPremierDraftのみを再集計したものです。完走や土地枚数の制約は設けません。OHは初手、GDは途中ドロー、GIHは両者合計で、同じ試合の複数枚も数えます。サーチ列は加えません。GNDは各試合でデッキ枚数からOHとGDを引いた残り（最低0）。IWDはGIH勝率とGND勝率の差です。再ドローや集計期間などによりサイト表示と一致しない場合があります。ATAは1始まりの平均取得順、ALSAは既存のalsa.tsvを使います。どちらも小さいほど早い手順です。
 
 生の勝率と差は割合（0.01が1ポイント）です。最低件数は既定100、IWDはGIH・GNDの少ない方を使用します。不足は個別表示でnull、相関ではペアごとに除外します。事前値には件数制限がありません。色・レアリティ別集計はカード本文キャッシュを使用します。既知セットの相関は未知セットでの精度を保証しません。
+
+### セット事前分析 TRK-prior-v1
+
+[分析結果](data/trk/prior/summary.md) に全色の戦略候補、10色ペアの内訳、コバヤシマルの相方を掲載しています。ルールと注意点はTRK向けに人手で確認した仮説です。英語のカード本文から候補を抽出し、実行時の外部LLMや勝率・取得順データは不要です。TRKは設計時に実績を確認済みの開発セットです。
+
+```sh
+# data/cache/trk_cards.json がなければ python3 scripts/trk_cards.py で準備
+python3 scripts/set_analysis.py
+# 実測パックを使う別集計も生成
+python3 scripts/set_analysis.py --observed-packs
+# 取得中のプール・完成デッキの戦略候補を個別に確認
+python3 scripts/set_analysis.py --pool pool.txt
+python3 scripts/set_analysis.py --pool deck.txt --deck
+# 取得済みプールとパック、または各デッキに事前分析を付加
+python3 scripts/pick.py --set-prior --bots first --mock --picks 42 --log runs/set-prior.jsonl
+target/release/draft-cli trk-deck 42 0 | python3 scripts/judge.py --set-prior
+target/release/draft-cli trk-deck 42 0 | python3 scripts/judge.py --set-prior --plans examples/trk42-plans.json
+```
+
+- 出力先は既定で `runs/trk-prior/`。 `--output` で変更できます。 `prior.json` に入力ハッシュ、カード別タグ、色・レアリティ・マナ域、戦略別の供給側と報酬側のカード一覧、特殊コンボの条件を収録し、 `summary.md` に概要を出力します。マナ域6は6以上、Xは0。生物サイズは数値で印刷された生物のみです。無色と混成を許容する2色候補には起動コストやタッチを含めません。
+- `--observed-packs` のみ `packs.bin` を読み、別ファイル `observed_supply.json` に24パックの期待枚数、各カードの出現確率、指定2色での役割別期待枚数を出力します。1パック内の共起を維持して24回独立抽出した場合の確率です。自席の取得率、競合、コンボ成功率は未推定です。事前分析だけを再実行した場合、既存の実測ファイルは更新されません。
+- `--pool` は「枚数 英語名」を1行ずつ指定します。 `--deck` を付けると40枚を要求し、The Destruction of Praxis があれば先手12枚で土地名6種類以上を引く確率を組合せで求めます。非基本土地も入力できます。生成された土地や土地サーチ、実際のプレイ順は含めません。
+- `--set-prior` は集計時と同じタグ抽出を初回に実行し、ピック時は取得済みとパック内の候補を分け、比較時は分類前から自分のデッキだけの情報を付与します。コピー枚数を合計し、土地名や種族の重複は除きます。異なる役割同士は重複し得ます。実績のカード指標は別の `--card-metrics` で選択します。既存の評価分布や対戦相手Botの設定は変更しません。
+- `scripts/trk_mechanics.py` のタグは本文パターンによる候補抽出です。戦略名、想定色、コバヤシマルの敗北条件と回避方法の分類は事前定義です。強さや実現性を自動採点せず、対象の合法性、タイミング、競合をカード本文から確認します。既存のRust構築と戦闘シミュレーションには基本土地の制約が残ります。

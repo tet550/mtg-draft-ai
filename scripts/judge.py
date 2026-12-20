@@ -11,6 +11,7 @@ import sys
 
 import early
 import card_metrics
+import set_analysis
 import tempo
 import ratings
 import strategy
@@ -206,9 +207,12 @@ def review(state, ask):
                 original=reports[0], swapped=reports[1])
 
 
-def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=False, card_keys=(), min_samples=100):
+def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=False, card_keys=(), min_samples=100, set_prior=False):
     classification = strategy.CLASSIFY if diagnostics and 'axes' in state['A'] else strategy.BASIC_CLASSIFY
     decision_prompt = PROMPT + '\n' + strategy.SELECTIVE
+    if set_prior:
+        state = dict(state, **{k:dict(state[k],set_prior=set_analysis.context(state[k]['list'],deck=True))
+                               for k in 'AB'})
     if plans is None and ask is None:
         setup = dict(classification={label: strategy.request(state, label) for label in 'AB'},
                     classification_system=classification, system=decision_prompt)
@@ -246,6 +250,9 @@ def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=Fals
         delta = round(scores['A']['overall']-scores['B']['overall'], 2)
         scores.update(delta_A_B=delta, higher='A' if delta > 0 else 'B' if delta < 0 else 'tie')
     selected = relative.comparison_input(selected)
+    if set_prior:
+        for label in 'AB':
+            selected[label]['set_prior'] = state[label]['set_prior']
     if reports is not None:
         if not isinstance(reports, list) or len(reports) != 2:
             raise ValueError('Expected two reports in original and swapped order')
@@ -276,6 +283,7 @@ def main():
     parser.add_argument('--reports', type=Path, help='Validate two offline reports with --plans')
     parser.add_argument('--endpoint')
     parser.add_argument('--model')
+    parser.add_argument('--set-prior', action='store_true', help='Include TRK mechanic and combo context')
     card_metrics.options(parser)
     args = parser.parse_args()
     if args.reports and (not args.plans or args.endpoint):
@@ -308,7 +316,7 @@ def main():
         if (args.plans and plans is None) or (args.reports and reports is None):
             raise ValueError("Expected non-null plans and reports")
         result = staged_review(state, ask if args.endpoint else None, plans, reports, diagnostics=args.diagnostics,
-                               card_keys=args.card_metrics, min_samples=args.min_samples)
+                               card_keys=args.card_metrics, min_samples=args.min_samples, set_prior=args.set_prior)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, KeyError, IndexError) as err:
         sys.exit(f"Review failed: {err}")

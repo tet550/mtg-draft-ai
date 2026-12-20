@@ -103,7 +103,7 @@ def request(state, label, *, full=False):
     return dict(format=state['format'], scope=state['scope'] + (tempo.SCOPE if full else ''),
                 deck={k: side[k] for k in ('list','creatures','noncreature_spells','curve_0_to_6plus')},
                 cards={n: state['cards'][n] for n in side['list']},
-                catalog=catalog)
+                catalog=catalog, **({'set_prior':side['set_prior']} if 'set_prior' in side else {}))
 
 
 def text(value):
