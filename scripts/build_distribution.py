@@ -30,7 +30,7 @@ def measure_one(item):
     profile = ratings.evaluate(deck, simulation)
     side['axes'] = {k:profile[k] for k in ratings.GROUPS}
     values = {}
-    for key, (_, v) in strategy.metrics(side).items():
+    for key, (_, v) in strategy.raw_metrics(side).items():
         if isinstance(v, dict):
             for seat,x in v.items():
                 values[key,seat] = x

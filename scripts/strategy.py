@@ -45,7 +45,22 @@ EARLY = dict(t2_body='2T生物', t2_body_then_t3_body='2T生物→3T生物',
              t3_three_lands='3T土地3枚', t4_four_lands='4T土地4枚', t5_five_lands='5T土地5枚')
 
 
-def metrics(side):
+# Keep raw diagnostic distributions independent of the judge's candidate list.
+LAND_DIAGNOSTICS = {'t3_three_lands', 't4_four_lands', 't5_five_lands'}
+SPECIAL_DEFENSE = {
+    'defend_trample': '5/5トランプルから防げる平均打点',
+    'defend_menace': '3/3威迫から防げる平均打点',
+}
+SET_DEFENSE = {'TRK': frozenset()}
+
+
+def available(key, expansion):
+    if key in LAND_DIAGNOSTICS:
+        return False
+    return key not in SPECIAL_DEFENSE or key in SET_DEFENSE.get(expansion, ())
+
+
+def raw_metrics(side):
     """Only allow explicitly supported measurements, never ALSA or overall scores."""
     out = {}
     for key, label in EARLY.items():
@@ -59,16 +74,22 @@ def metrics(side):
     if 'tempo' in side:
         for key in tempo.FIELDS + tempo.COMBAT:
             values = {s: side['tempo'][s][key] for s in ('play','draw')}
-            out[key] = ('定義はscope参照', values)
+            out[key] = (SPECIAL_DEFENSE.get(key, '定義はscope参照'), values)
     return out
+
+
+def metrics(side, expansion='TRK'):
+    return {k:v for k,v in raw_metrics(side).items() if available(k, expansion)}
 
 
 def request(state, label, *, full=False):
     side = state[label]
-    catalog = {k: desc for k,(desc,_) in metrics(side).items()}
+    expansion = state['format'].split()[0]
+    catalog = {k: desc for k,(desc,_) in metrics(side, expansion).items()}
     if full:
         catalog.update(AXES)
-        catalog.update(dict.fromkeys(tempo.FIELDS + tempo.COMBAT, '定義はscope参照'))
+        catalog.update({k: SPECIAL_DEFENSE.get(k, '定義はscope参照')
+                        for k in tempo.FIELDS + tempo.COMBAT if available(k, expansion)})
     return dict(format=state['format'], scope=state['scope'] + (tempo.SCOPE if full else ''),
                 deck={k: side[k] for k in ('list','creatures','noncreature_spells','curve_0_to_6plus')},
                 cards={n: state['cards'][n] for n in side['list']},
@@ -79,7 +100,7 @@ def text(value):
     return isinstance(value,str) and bool(value.strip())
 
 
-def select(side, plan, *, legacy=False, diagnostics=True):
+def select(side, plan, *, legacy=False, diagnostics=True, expansion='TRK'):
     if not isinstance(plan,dict) or not all(text(plan.get(k)) for k in ('type','plan','limit')):
         raise ValueError('Missing type, plan or limit')
     names = plan.get('cards')
@@ -89,7 +110,7 @@ def select(side, plan, *, legacy=False, diagnostics=True):
     primary = plan.get('primary')
     if not isinstance(primary,list) or not 2 <= len(primary) <= 4:
         raise ValueError('Expected 2 to 4 primary metrics')
-    catalog = metrics(side)
+    catalog = metrics(side, expansion)
     selected = {}
     clean = []
     for item in [*primary, plan.get('risk')]:
@@ -119,7 +140,8 @@ def prepare(state, classify, *, legacy=False, diagnostics=False):
         if label == 'B' and state['A']['list'] == state['B']['list']:
             sides[label] = sides['A']
         else:
-            sides[label] = select(state[label], classify(label, request(state,label)), legacy=legacy, diagnostics=diagnostics)
+            sides[label] = select(state[label], classify(label, request(state,label)), legacy=legacy,
+                                  diagnostics=diagnostics, expansion=state['format'].split()[0])
     return dict(state, **sides)
 
 

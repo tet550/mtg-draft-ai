@@ -16,7 +16,7 @@ class StrategyTest(unittest.TestCase):
         for k, metric in zip('AB', ('t2_body_then_t3_body', 't2_body_then_t3_noncreature')):
             self.plans[k] = dict(type='tempo',plan='attack',cards=['Body'],limit='no combat',
                                  primary=[dict(id='t2_body',why='early'),dict(id=metric,why='follow')],
-                                 risk=dict(id='t4_four_lands',why='mana'))
+                                 risk=dict(id='t3_noncreature_given_t2_body',why='support'))
 
     @staticmethod
     def answer(data, winner):
@@ -64,7 +64,7 @@ class StrategyTest(unittest.TestCase):
                 self.assertEqual(side['metrics']['defense']['relative']['TRK全体']['both'],'平均付近')
 
     def test_invalid_plan(self):
-        for key in ('t2_body','alsa','attack_small','missing'):
+        for key in ('t2_body','alsa','attack_small','missing','t4_four_lands'):
             plans = deepcopy(self.plans)
             plans['A']['risk']['id'] = key
             with self.assertRaises(ValueError):

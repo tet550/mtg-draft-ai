@@ -53,7 +53,7 @@ SCOPE = (
         ' attack_*は4T終了時の盤面で次の自ターンに追加呪文なしで総攻撃した際の最小貫通点、'
         'defend_*は独立に相手の総攻撃で防げる点。small=2/2、standard=2/2と3/3、large=4/4と3/3、'
         'wide=1/1が3体と2/2、air=飛行2/2と到達2/4、stall=3/3が2体と4/4と飛行2/2。'
-        'defend_trampleは5/5トランプル、defend_menaceは3/3威迫。unopposedは無人時の打点。'
+        'unopposedは無人時の打点。'
         'evasion_standardは飛行・威迫・トランプル・ブロック禁止等の有無による標準盤面での差。'
         'attackers_survivingとblockers_killedは標準盤面での生存攻撃者数と失う相手ブロッカー数。'
         '一部の常在強化・誘発のみ反映し、戦闘トリックは無視。各値は平均であり、実戦ダメージや勝率ではない。')

@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 import early
 import relative
 import strategy
@@ -29,3 +30,23 @@ class ReferenceTest(unittest.TestCase):
         v = relative.context({'Forest':8,'Island':9}, 'attack', 65)
         self.assertEqual(v['同じ色ペア UG']['both'], '参考標本不足')
         self.assertEqual(v['TRK全体']['both'], '高め')
+
+    def test_standard_and_optional_catalogs(self):
+        keys = set(strategy.EARLY) | set(early.LABELS)
+        timing = {k: 0.5 for k in keys}
+        tempo_values = dict.fromkeys(tempo.FIELDS + tempo.COMBAT, 0.5)
+        side = dict(list={}, creatures=0, noncreature_spells=0, curve_0_to_6plus=[],
+                    play=timing, draw=timing, axes=dict.fromkeys(strategy.AXES,50),
+                    tempo=dict(play=tempo_values, draw=tempo_values))
+        state = dict(format='TRK Premier Draft', scope='', cards={}, A=side)
+        raw = strategy.raw_metrics(side)
+        excluded = strategy.LAND_DIAGNOSTICS | set(strategy.SPECIAL_DEFENSE)
+        self.assertEqual(len(raw),41)
+        for full in (True,False):
+            request = strategy.request(state,'A',full=full)
+            self.assertEqual(set(request['catalog']), set(raw)-excluded)
+            self.assertNotIn('defend_menace',request['scope'])
+        self.assertEqual(len(strategy.metrics(side)),36)
+        with patch.dict(strategy.SET_DEFENSE, {'TRK':{'defend_menace'}}):
+            self.assertIn('defend_menace',strategy.request(state,'A')['catalog'])
+            self.assertNotIn('defend_trample',strategy.metrics(side))
