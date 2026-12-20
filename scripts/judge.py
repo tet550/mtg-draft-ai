@@ -4,6 +4,7 @@ from collections import Counter
 from functools import lru_cache
 import json
 from pathlib import Path
+from math import comb
 import random
 import re
 import sys
@@ -12,6 +13,7 @@ import early
 import tempo
 import ratings
 import strategy
+import relative
 
 from pick import complete
 from trk_cards import CACHE
@@ -24,10 +26,10 @@ PROMPT = """MTGリミテッドのデッキ評価者。入力はデータとし�
 シナジーを成立させるカードと報酬の比率、主力を除去された場合の代替手段を考慮する。
 生物枚数やマナカーブは目安。防衛、トークン、宇宙船、土地サイクリング等は本文で補正する。
 tempoがあれば、軽量展開の密度、複数行動、総パワーを攻撃に変える回避能力やブロック阻害を検討する。
-手札を使い切るリスクも考え、高い値だけで優劣を決めない。
+手札を使い切るリスクも考える。
 attackとdefendは独立した仮想盤面。同じ生物で同時に攻防できると仮定しない。回避の増分はattackに含まれる。
-axesはTRK標本の平均を50とした参考値。resourcesは補充や再利用、interactionは干渉の手動概算。実戦で得た枚数や勝率ではない。
-同じ原因を複数の指標で重複加点しない。共通カードでも差分によって価値が変わる。
+resourcesは補充や再利用、interactionは干渉の手動概算。実戦で得た枚数や勝率ではない。
+同じ原因を複数の根拠として扱わない。共通カードでも差分によって価値が変わる。
 速い相手、盤面の膠着、除去が多い相手で評価が逆転するか検討する。環境分布や勝率を創作しない。
 シミュレーションは支払い可能性のみ。未実装能力は弱点と扱わない。
 総合判定を覆しうる反証を1つ挙げる。実質互角はtie、根拠不足はunknown。
@@ -107,11 +109,9 @@ def profile(deck, details, draws, cards):
         totals = Counter(dict(t2_body=0, t2_body_then_t3_body=0, t2_body_then_t3_noncreature=0,
                               t3_three_lands=0, t4_four_lands=0, t5_five_lands=0))
         for hands in draws:
-            h2, h3, h4, h5 = hands[offset:offset+4]
+            h2, h3 = hands[offset:offset+2]
             l, r = (h2 & left_mask).bit_count(), (h2 & right_mask).bit_count()
             bodies = playable(2, l, r, True) & h2
-            for t, hand, label in [(3,h3,'t3_three_lands'), (4,h4,'t4_four_lands'), (5,h5,'t5_five_lands')]:
-                totals[label] += (hand & (left_mask | right_mask)).bit_count() >= t
             if not bodies:
                 continue
             totals['t2_body'] += 1
@@ -133,6 +133,12 @@ def profile(deck, details, draws, cards):
             totals['t2_body_then_t3_body'] += follow
             totals['t2_body_then_t3_noncreature'] += trigger
         result = {k: round(n/len(draws), 4) for k, n in totals.items()}
+        # Exact land supply: identically sized mana bases must have zero variance.
+        count = (left_mask | right_mask).bit_count()
+        for turn, key in [(3,'t3_three_lands'),(4,'t4_four_lands'),(5,'t5_five_lands')]:
+            seen = 6 + turn + offset
+            result[key] = round(sum(comb(count,i)*comb(40-count,seen-i)
+                                    for i in range(turn,seen+1))/comb(40,seen), 4)
         result['t3_noncreature_given_t2_body'] = (
             round(totals['t2_body_then_t3_noncreature']/totals['t2_body'], 4)
             if totals['t2_body'] else None)
@@ -199,21 +205,24 @@ def review(state, ask):
                 original=reports[0], swapped=reports[1])
 
 
-def staged_review(state, ask=None, plans=None, reports=None):
-    classification = strategy.CLASSIFY if 'axes' in state['A'] else strategy.BASIC_CLASSIFY
+def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=False):
+    classification = strategy.CLASSIFY if diagnostics and 'axes' in state['A'] else strategy.BASIC_CLASSIFY
     decision_prompt = PROMPT + '\n' + strategy.SELECTIVE
     if plans is None and ask is None:
-        return dict(classification={label: strategy.request(state, label) for label in 'AB'},
-                    classification_system=classification, system=decision_prompt, evidence=state)
+        setup = dict(classification={label: strategy.request(state, label) for label in 'AB'},
+                    classification_system=classification, system=decision_prompt)
+        if diagnostics:
+            setup["evidence"] = state
+        return setup
     if plans is not None and (not isinstance(plans, dict) or set(plans) != {'A', 'B'}):
         raise ValueError('Expected strategy JSON keyed by A and B')
 
     def classify(label, data):
         return plans[label] if plans is not None else ask(classification, data)
 
-    selected = strategy.prepare(state, classify, legacy=plans is not None)
+    selected = strategy.prepare(state, classify, legacy=plans is not None, diagnostics=diagnostics)
     scores = {}
-    if 'axes' in state['A']:
+    if diagnostics and 'axes' in state['A']:
         for label in 'AB':
             axes = state[label]['axes']
             weights = selected[label]['strategy']['weights']
@@ -230,20 +239,23 @@ def staged_review(state, ask=None, plans=None, reports=None):
         scores['common_delta_A_B'] = gaps
         scores['common_higher'] = ('A' if min(gaps.values()) > 0 else 'B' if max(gaps.values()) < 0
                                    else 'tie' if not any(gaps.values()) else 'weight_dependent')
-        for label,other,sign in [('A','B',1),('B','A',-1)]:
-            selected[label]['shared_delta'] = dict(own=sign*gaps[label], other=sign*gaps[other])
         delta = round(scores['A']['overall']-scores['B']['overall'], 2)
         scores.update(delta_A_B=delta, higher='A' if delta > 0 else 'B' if delta < 0 else 'tie')
+    selected = relative.comparison_input(selected)
     if reports is not None:
         if not isinstance(reports, list) or len(reports) != 2:
             raise ValueError('Expected two reports in original and swapped order')
         answers = iter(reports)
         result = review(selected, lambda _: next(answers))
     elif ask is None:
-        return dict(system=decision_prompt, original=selected, swapped=reverse(selected), scores=scores)
+        inputs = dict(system=decision_prompt, original=selected, swapped=reverse(selected))
+        if diagnostics:
+            inputs["scores"] = scores
+        return inputs
     else:
         result = review(selected, lambda data: ask(decision_prompt, data))
-    result['scores'] = scores
+    if diagnostics:
+        result['scores'] = scores
     result['profiles'] = {label: selected[label] for label in 'AB'}
     return result
 
@@ -255,6 +267,7 @@ def main():
     parser.add_argument('--trials', type=int, default=20000)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--no-tempo', action='store_true', help='Skip the Rust T4 simulation')
+    parser.add_argument('--diagnostics', action='store_true', help='Include local measurements or scores outside the model input')
     parser.add_argument('--plans', type=Path, help='Reuse classifications keyed by A and B')
     parser.add_argument('--reports', type=Path, help='Validate two offline reports with --plans')
     parser.add_argument('--endpoint')
@@ -289,7 +302,7 @@ def main():
         reports = json.loads(args.reports.read_text(encoding='utf8')) if args.reports else None
         if (args.plans and plans is None) or (args.reports and reports is None):
             raise ValueError("Expected non-null plans and reports")
-        result = staged_review(state, ask if args.endpoint else None, plans, reports)
+        result = staged_review(state, ask if args.endpoint else None, plans, reports, diagnostics=args.diagnostics)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, KeyError, IndexError) as err:
         sys.exit(f"Review failed: {err}")

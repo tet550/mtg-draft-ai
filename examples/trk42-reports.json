@@ -15,14 +15,14 @@
     "uncertainty": "配備の機会は未計測",
     "assessments": {
       "A": {
-        "resources": "68点で手札補充が豊富",
-        "interaction": "57点で妨害は平均以上",
-        "t2_response": "先手の対応率は約36%。一部の除去を含めても初動が不安定。"
+        "resources": "Spockと科学船でドローを重ねられるが、先にSpockを維持したい。",
+        "interaction": "Plasma Cascadeで軽量生物に対処し、Consider the Prime Directiveで隙を補う。",
+        "t2_response": "序盤に除去を引けないと、手札を整える前に攻め込まれやすい。"
       },
       "B": {
-        "t2_body_then_t3_noncreature": "先手36%でつながる。防衛解除自体の率ではない",
-        "defend_standard": "先手で5点中約3.9点を防ぎやすい",
-        "interaction": "50点に近く妨害が最低限残る"
+        "t2_body_then_t3_noncreature": "Jockeyから科学船につながれば攻撃可能。毎回は期待しにくい。",
+        "defend_standard": "Jockeyは呪文がなくても地上を守れる。配備でタップすると守りに穴が空く。",
+        "interaction": "妨害が薄く、Maroonedが間に合わない大型が課題。"
       }
     }
   },
@@ -42,14 +42,14 @@
     "uncertainty": "実際の相手の速さが不明",
     "assessments": {
       "A": {
-        "defend_standard": "後手で4点以上防止できる見込み",
-        "t2_body_then_t3_noncreature": "後手46%で初動から非生物をつなげられる",
-        "interaction": "妨害は標本平均付近"
+        "defend_standard": "地上の守りは青赤として一般的で、Jockeyを配備に使うタイミングが重要。",
+        "t2_body_then_t3_noncreature": "防衛解除には呪文が必要だが、後続が来なくても守備には使える。",
+        "interaction": "妨害を削った分、飛行など地上を迂回する脅威には弱い。"
       },
       "B": {
-        "resources": "補充の余力は大きい",
-        "interaction": "57点で時間を稼げる",
-        "t2_response": "先手の対応率は約36%。一部の除去を含めても初動が不安定。"
+        "resources": "Those Old Scientistsから火力を回収でき、消耗戦で優位。",
+        "interaction": "打ち消しが有効なら科学船を展開する時間を稼げる。",
+        "t2_response": "初動が遅れやすく、軽量除去を使えなければ後手に回る。"
       }
     }
   }

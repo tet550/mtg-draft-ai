@@ -26,16 +26,16 @@ weights は development（展開）、attack（突破）、defense（防御）�
 weight_reason に重視した軸をカード名・枚数や勝ち筋と関連付け、配点の理由を書く。
 合計を確認し、JSONオブジェクトを1個だけ返す。"""
 
-SELECTIVE = """AとBのstrategyは、数値を見る前に各デッキについて判定済みの主戦略と指標。
-type_scoreがある場合は各デッキ固有の配点で求めた総合点。勝率ではない。
-同じ配点で両デッキを測ったshared_deltaは自分側から見た点差。両配点で符号が異なる場合は相手や環境の想定に依存する。
-点差だけで判定せず、配点が戦略に合うか検討し、数値上の順位と異なる結論にはkey_differenceで理由を説明する。
-それぞれのmetricsにある指標の全てについて、勝ち筋をどこまで支えるか、riskがどれほど重大かを評価する。
-先手と後手、実際のカード本文、指標で測れない効果を考慮する。nullは測定不能、0とは区別する。
-選ばれていない指標の値を推測しない。別の戦略同士は各自の計画の成立しやすさと脆さを比較する。
-異なる物差しの点数を足したり、異なる指標同士の数値の大小で優劣を決めたりしない。
-上の出力形式に assessments を必ず追加する。A/Bごとにmetricsと全く同じキーを使う。
-例 {"assessments":{"A":{"指標名":"勝ち筋や弱点への具体的な影響"},"B":{"指標名":"評価"}}}"""
+SELECTIVE = """strategyはカード構成だけから特定した戦略と検証したい仮説。
+最初に両デッキの勝ち筋をカード名、採用枚数、プレイ順、代替手段から説明する。
+metrics.relativeは17LandsのTRK完走デッキ内の相対的な傾向。playは先手、drawは後手、bothは先後統合。
+高低は指標の量だけを示す。強弱、勝率、優劣を直接表さない。同じ色ペアは全体の部分集合。
+高低の数を集計したり、点数に換算したりしない。未測定、基準内に差なし、参考標本不足は判断材料から外す。
+各指標は仮説の裏付けか反証の参考に限り、カード本文や実際に可能な動きを優先する。
+例えば序盤の生物が少なくても除去で補えるかを確認する。戦略が異なる場合は共通の対戦環境を想定する。
+key_differenceには結論を左右する具体的なカードの働き、counterargumentには逆の結論が成立する条件を書く。
+JSONに assessments を追加し、A/Bごとにmetricsと同じキーで、各仮説と構成の関係を短く説明する。
+例 {"assessments":{"A":{"指標名":"カードから見た根拠や留保"},"B":{"指標名":"評価"}}}"""
 
 AXES = dict(development='展開', attack='6盤面の突破', defense='6盤面での防御',
             resources='手札補充・再利用・手札破壊の概算', interaction='除去・妨害の概算', early_response='2T対応と2T→3T連続対応の平均')
@@ -55,7 +55,7 @@ def metrics(side):
             out[key] = (label, {s: side[s][key] for s in ('play','draw')})
     for key, label in AXES.items():
         if key in side.get('axes', {}):
-            out[key] = (label+'（TRK平均50点）', side['axes'][key])
+            out[key] = (label, side['axes'][key])
     if 'tempo' in side:
         for key in tempo.FIELDS + tempo.COMBAT:
             values = {s: side['tempo'][s][key] for s in ('play','draw')}
@@ -67,7 +67,7 @@ def request(state, label, *, full=False):
     side = state[label]
     catalog = {k: desc for k,(desc,_) in metrics(side).items()}
     if full:
-        catalog.update({k: v+'（TRK平均50点）' for k,v in AXES.items()})
+        catalog.update(AXES)
         catalog.update(dict.fromkeys(tempo.FIELDS + tempo.COMBAT, '定義はscope参照'))
     return dict(format=state['format'], scope=state['scope'] + (tempo.SCOPE if full else ''),
                 deck={k: side[k] for k in ('list','creatures','noncreature_spells','curve_0_to_6plus')},
@@ -79,7 +79,7 @@ def text(value):
     return isinstance(value,str) and bool(value.strip())
 
 
-def select(side, plan, *, legacy=False):
+def select(side, plan, *, legacy=False, diagnostics=True):
     if not isinstance(plan,dict) or not all(text(plan.get(k)) for k in ('type','plan','limit')):
         raise ValueError('Missing type, plan or limit')
     names = plan.get('cards')
@@ -104,7 +104,7 @@ def select(side, plan, *, legacy=False):
     strategy = {k: plan[k] for k in ('type','plan','limit','cards')}
     strategy.update(primary=clean[:-1], risk=clean[-1])
     result = dict(list=side['list'], strategy=strategy, metrics=selected)
-    if 'axes' in side:
+    if diagnostics and 'axes' in side:
         weights = ratings.check_weights(plan.get('weights'), legacy=legacy)
         if not text(plan.get('weight_reason')):
             raise ValueError('Missing type-specific weight_reason')
@@ -113,13 +113,13 @@ def select(side, plan, *, legacy=False):
     return result
 
 
-def prepare(state, classify, *, legacy=False):
+def prepare(state, classify, *, legacy=False, diagnostics=False):
     sides = {}
     for label in 'AB':
         if label == 'B' and state['A']['list'] == state['B']['list']:
             sides[label] = sides['A']
         else:
-            sides[label] = select(state[label], classify(label, request(state,label)), legacy=legacy)
+            sides[label] = select(state[label], classify(label, request(state,label)), legacy=legacy, diagnostics=diagnostics)
     return dict(state, **sides)
 
 

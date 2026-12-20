@@ -44,8 +44,24 @@ class StrategyTest(unittest.TestCase):
         self.assertNotIn('Spell', calls[0]['cards'])
         self.assertEqual(calls[2]['A'], calls[3]['B'])
         self.assertEqual(calls[2]['B'], calls[3]['A'])
-        self.assertEqual(result['profiles']['A']['metrics']['t2_body']['value']['play'],
-                         self.state['A']['play']['t2_body'])
+        self.assertNotIn('scores', result)
+        self.assertIn('play', result['profiles']['A']['metrics']['t2_body']['relative']['TRK全体'])
+
+    def test_no_numeric_plan_needed_for_normal_comparison(self):
+        for k in 'AB':
+            self.state[k]['axes'] = dict.fromkeys(strategy.AXES, 50)
+            self.plans[k]['primary'][0]['id'] = 'defense'
+        setup = judge.staged_review(self.state)
+        self.assertNotIn('evidence', setup)
+        self.assertNotIn('weights', setup['classification_system'])
+        data = judge.staged_review(self.state, plans=self.plans)
+        self.assertNotIn('scores', data)
+        for order in ('original','swapped'):
+            for k in 'AB':
+                side = data[order][k]
+                self.assertNotIn('type_score', side)
+                self.assertNotIn('shared_delta', side)
+                self.assertEqual(side['metrics']['defense']['relative']['TRK全体']['both'],'平均付近')
 
     def test_invalid_plan(self):
         for key in ('t2_body','alsa','attack_small','missing'):
@@ -95,10 +111,20 @@ class StrategyTest(unittest.TestCase):
             self.assertNotIn('scores', data)
             self.assertNotIn('alsa', data['A'])
             return self.answer(data, 'B' if len(calls) == 3 else 'A')
-        result = judge.staged_review(self.state, ask)
+        result = judge.staged_review(self.state, ask, diagnostics=True)
         self.assertEqual(len(calls), 4)
-        self.assertEqual(calls[2]['A']['type_score'], 61)
-        self.assertEqual(calls[3]['A']['type_score'], 40)
+        for call in calls[2:]:
+            for label in 'AB':
+                side = call[label]
+                self.assertEqual(set(side), {'strategy', 'metrics', 'list'})
+                self.assertNotIn('weights', side['strategy'])
+                self.assertNotIn('weight_reason', side['strategy'])
+                for metric in side['metrics'].values():
+                    self.assertEqual(set(metric), {'relative', 'definition'})
+                    self.assertTrue(all(isinstance(x,str) for group in metric['relative'].values()
+                                        for x in group.values()))
+        self.assertEqual(result['scores']['A']['overall'],61)
+        self.assertEqual(result['scores']['B']['overall'],40)
         self.assertEqual(calls[2]['B'], calls[3]['A'])
         self.assertEqual(result['scores']['higher'], 'A')
         self.assertEqual(result['scores']['delta_A_B'], 21)
@@ -128,7 +154,7 @@ class StrategyTest(unittest.TestCase):
                            defense=5 if k=='A' else 35,resources=15,
                            interaction=15,early_response=15)
             self.plans[k].update(weights=weights, weight_reason='test')
-        result = judge.staged_review(self.state, plans=self.plans)
+        result = judge.staged_review(self.state, plans=self.plans, diagnostics=True)
         self.assertEqual(result['scores']['common_higher'], 'weight_dependent')
         self.assertEqual(result['scores']['common_delta_A_B'], {'A':18,'B':-18})
-        self.assertEqual(result['swapped']['A']['shared_delta'], {'own':18,'other':-18})
+        self.assertNotIn('shared_delta', result['swapped']['A'])
