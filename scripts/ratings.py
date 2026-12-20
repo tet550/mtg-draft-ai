@@ -1,4 +1,5 @@
-"""Fixed TRK deck profiles. No wins or drafter metadata enter scoring."""
+"""Type-specific and baseline TRK deck profiles. No wins or drafter metadata enter scoring."""
+from pathlib import Path
 import csv
 import json
 
@@ -82,10 +83,70 @@ def evaluate(deck, simulation):
     return {k:round(v,2) for k,v in score(values,ref).items()}
 
 
-if __name__ == '__main__':
+def check_weights(weights):
+    if not isinstance(weights, dict) or set(weights) != set(GROUPS):
+        raise ValueError('Expected weights for all five axes, without ALSA')
+    if any(type(w) is not int or not 5 <= w <= 40 for w in weights.values()):
+        raise ValueError('Each axis weight must be an integer from 5 to 40')
+    if sum(weights.values()) != 100:
+        raise ValueError('Axis weights must sum to 100')
+    return {key: weights[key] for key in GROUPS}
+
+
+def weighted(axes, weights):
+    weights = check_weights(weights)
+    parts = {k: axes[k] * w / 100 for k, w in weights.items()}
+    return dict(overall=round(sum(parts.values()), 2),
+                contributions={k: round(v, 4) for k, v in parts.items()})
+
+
+def main():
+    import argparse
     import sys
+    from judge import parse_deck, evidence
+    from pick import complete
+    from trk_cards import CACHE
     from tempo import simulate
-    from judge import parse_deck
-    deck = parse_deck(sys.stdin.read())
-    stats = simulate([sorted(IDS[n] for n in deck.elements())],42,10000,combat=True)[0]
-    print(json.dumps(evaluate(deck,stats),indent=2))
+    import strategy
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--plan', type=Path, help='One classification or a paired JSON with --side')
+    parser.add_argument('--side', choices=['A','B'])
+    parser.add_argument('--endpoint')
+    parser.add_argument('--model')
+    parser.add_argument('--request', action='store_true', help='Print blind classification input only')
+    args = parser.parse_args()
+    if bool(args.endpoint) != bool(args.model) or (args.side and not args.plan):
+        parser.error('Use --endpoint with --model and --side with --plan')
+    if sum(map(bool, (args.plan, args.endpoint, args.request))) > 1:
+        parser.error('Choose only one of --plan, --endpoint or --request')
+    try:
+        deck = parse_deck(sys.stdin.read())
+        if args.plan or args.endpoint or args.request:
+            details = json.loads(CACHE.read_text(encoding='utf8'))
+            state = evidence(deck, deck, details, 42, 10000)
+            side = state['A']
+            data = strategy.request(state, 'A', full=True)
+            if args.request:
+                print(json.dumps(dict(system=strategy.CLASSIFY, input=data), ensure_ascii=False, indent=2))
+                return
+            if args.plan:
+                plan = json.loads(args.plan.read_text(encoding='utf8'))
+                if args.side:
+                    plan = plan[args.side]
+            else:
+                plan = complete(args.endpoint, args.model, data, system=strategy.CLASSIFY)
+        stats = simulate([sorted(IDS[n] for n in deck.elements())],42,10000,combat=True)[0]
+        result = evaluate(deck, stats)
+        if args.plan or args.endpoint:
+            side.update(tempo=stats, axes={k: result[k] for k in GROUPS})
+            selected = strategy.select(side, plan)
+            result['fixed_overall'] = result.pop('overall')
+            result.update(strategy=selected['strategy'], **weighted(side['axes'], plan['weights']))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
+        sys.exit(f'Rating failed: {exc}')
+
+
+if __name__ == '__main__':
+    main()

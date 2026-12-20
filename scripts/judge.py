@@ -195,26 +195,38 @@ def review(state, ask):
 
 
 def staged_review(state, ask=None, plans=None, reports=None):
+    classification = strategy.CLASSIFY if 'axes' in state['A'] else strategy.BASIC_CLASSIFY
     decision_prompt = PROMPT + '\n' + strategy.SELECTIVE
     if plans is None and ask is None:
         return dict(classification={label: strategy.request(state, label) for label in 'AB'},
-                    classification_system=strategy.CLASSIFY, system=decision_prompt, evidence=state)
+                    classification_system=classification, system=decision_prompt, evidence=state)
     if plans is not None and (not isinstance(plans, dict) or set(plans) != {'A', 'B'}):
         raise ValueError('Expected strategy JSON keyed by A and B')
 
     def classify(label, data):
-        return plans[label] if plans is not None else ask(strategy.CLASSIFY, data)
+        return plans[label] if plans is not None else ask(classification, data)
 
     selected = strategy.prepare(state, classify)
+    scores = {}
+    if 'axes' in state['A']:
+        for label in 'AB':
+            axes = state[label]['axes']
+            weights = selected[label]['strategy']['weights']
+            scores[label] = ratings.weighted(axes, weights)
+            scores[label]['balanced'] = ratings.weighted(
+                axes, dict(zip(ratings.GROUPS, ratings.WEIGHTS['balanced'], strict=True)))['overall']
+        delta = round(scores['A']['overall']-scores['B']['overall'], 2)
+        scores.update(delta_A_B=delta, higher='A' if delta > 0 else 'B' if delta < 0 else 'tie')
     if reports is not None:
         if not isinstance(reports, list) or len(reports) != 2:
             raise ValueError('Expected two reports in original and swapped order')
         answers = iter(reports)
         result = review(selected, lambda _: next(answers))
     elif ask is None:
-        return dict(system=decision_prompt, original=selected, swapped=reverse(selected))
+        return dict(system=decision_prompt, original=selected, swapped=reverse(selected), scores=scores)
     else:
         result = review(selected, lambda data: ask(decision_prompt, data))
+    result['scores'] = scores
     result['profiles'] = {label: selected[label] for label in 'AB'}
     return result
 

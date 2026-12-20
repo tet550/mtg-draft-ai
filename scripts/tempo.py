@@ -41,7 +41,10 @@ def attach(state, seed, trials):
     decks = [[IDS[n] for n in common + sorted(extra.elements())] for extra in (a-b, b-a)]
     for side, stats in zip('AB', simulate(decks, seed, trials, combat=True), strict=True):
         state[side]['tempo'] = stats
-    state['scope'] += (
+    state['scope'] += SCOPE
+
+
+SCOPE = (
         ' tempoは別の乱数系列で両デッキの共通部分を同じ順に引く。各ターンで手札内の支払いマナ、'
         '追加パワー、呪文数の順に最大化。mana_spentは4Tまでの累計平均、multi_spellは4Tまでに'
         '同一ターンに2呪文以上を払える動きを選んだ割合。power_t3/t4は印刷パワーと一部の即時生成分の'

@@ -30,7 +30,7 @@ class StrategyTest(unittest.TestCase):
         def ask(system, data):
             calls.append(data)
             if len(calls) <= 2:
-                self.assertEqual(system, strategy.CLASSIFY)
+                self.assertEqual(system, strategy.BASIC_CLASSIFY)
                 self.assertNotIn('play', data['deck'])
                 self.assertNotIn('axes', data)
                 self.assertNotIn('alsa', data['catalog'])
@@ -73,3 +73,45 @@ class StrategyTest(unittest.TestCase):
             return self.plans[label]
         chosen = strategy.prepare(state, classify)
         self.assertEqual(chosen['A'],chosen['B'])
+
+    def test_type_weights_are_chosen_blind_and_frozen(self):
+        axes = dict(development=60, attack=80, defense=40, resources=20, interaction=50)
+        calls = []
+        for k in 'AB':
+            self.state[k]['axes'] = dict(axes)
+        def ask(system, data):
+            calls.append(data)
+            if len(calls) <= 2:
+                self.assertEqual(system, strategy.CLASSIFY)
+                self.assertNotIn('type_score', data)
+                self.assertNotIn('axes', data['deck'])
+                self.assertTrue(all(isinstance(v, str) for v in data['catalog'].values()))
+                fast = len(calls) == 1
+                plan = self.plans['A' if fast else 'B']
+                return dict(plan, type='aggro' if fast else 'control',
+                            weights=dict(development=20, attack=40 if fast else 5,
+                                         defense=15, resources=5 if fast else 40,
+                                         interaction=20), weight_reason='test roles')
+            self.assertNotIn('scores', data)
+            self.assertNotIn('alsa', data['A'])
+            return self.answer(data, 'B' if len(calls) == 3 else 'A')
+        result = judge.staged_review(self.state, ask)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[2]['A']['type_score'], 61)
+        self.assertEqual(calls[3]['A']['type_score'], 40)
+        self.assertEqual(calls[2]['B'], calls[3]['A'])
+        self.assertEqual(result['scores']['higher'], 'A')
+        self.assertEqual(result['scores']['delta_A_B'], 21)
+        self.assertEqual(result['scores']['B']['contributions']['resources'], 8)
+        self.assertEqual(result['verdict'], 'B')
+
+    def test_reject_malformed_allocations(self):
+        side = dict(self.state['A'], axes=dict.fromkeys(strategy.AXES, 50))
+        good = dict.fromkeys(strategy.AXES, 20)
+        for weights in (None, {}, dict(good, alsa=5), dict(good, defense=21),
+                        dict(good, attack=0, resources=40), dict(good, attack=41),
+                        dict(good, attack=True), dict(good, attack=20.0)):
+            with self.assertRaises(ValueError):
+                strategy.select(side, dict(self.plans['A'], weights=weights, weight_reason='why'))
+        with self.assertRaises(ValueError):
+            strategy.select(side, dict(self.plans['A'], weights=good))
