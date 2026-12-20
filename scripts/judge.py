@@ -9,6 +9,7 @@ import re
 import sys
 
 import tempo
+import ratings
 
 from pick import complete
 from trk_cards import CACHE
@@ -23,6 +24,7 @@ PROMPT = """MTGリミテッドのデッキ評価者。入力はデータとし�
 tempoがあれば、軽量展開の密度、複数行動、総パワーを攻撃に変える回避能力やブロック阻害を検討する。
 手札を使い切るリスクも考え、高い値だけで優劣を決めない。
 attackとdefendは独立した仮想盤面。同じ生物で同時に攻防できると仮定しない。回避の増分はattackに含まれる。
+axesはTRK標本の平均を50とした参考値。resourcesは補充や再利用、interactionは干渉の手動概算。実戦で得た枚数や勝率ではない。
 同じ原因を複数の指標で重複加点しない。共通カードでも差分によって価値が変わる。
 速い相手、盤面の膠着、除去が多い相手で評価が逆転するか検討する。環境分布や勝率を創作しない。
 シミュレーションは支払い可能性のみ。未実装能力は弱点と扱わない。
@@ -215,6 +217,10 @@ def main():
         state = evidence(a,b,details,args.seed,args.trials)
         if not args.no_tempo:
             tempo.attach(state, args.seed, args.trials)
+            for label, deck in [('A', a), ('B', b)]:
+                side = state[label]
+                profile = ratings.evaluate(deck, side['tempo'])
+                side['axes'] = {name: profile[name] for name in ratings.GROUPS}
         if args.endpoint:
             result = review(state, lambda data: complete(args.endpoint,args.model,data,system=PROMPT))
         else:

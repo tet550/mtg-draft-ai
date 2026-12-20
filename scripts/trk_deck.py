@@ -55,3 +55,7 @@ if __name__ == '__main__':
                     flags += 'P'
             print(name, card.get('toughness','0') if creature else '-',
                   TOKEN_POWER.get(name, 0), flags or '-', sep='\t', file=out)
+
+    (ROOT/'data/trk/artifacts.txt').write_text(
+        ''.join(n+'\n' for n in NAMES if 'Artifact' in details[n]['type']),
+        encoding='utf8', newline='\n')
