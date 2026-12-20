@@ -347,18 +347,18 @@ target/release/draft-cli trk-deck 42 0 | python3 scripts/judge.py --set-prior --
 
 - 出力先は既定で `runs/trk-prior/`。 `--output` で変更できます。 `prior.json` に入力ハッシュ、カード別タグ、色・レアリティ・マナ域、戦略別の供給側と報酬側のカード一覧、特殊コンボの条件を収録し、 `summary.md` に概要を出力します。マナ域6は6以上、Xは0。生物サイズは数値で印刷された生物のみです。無色と混成を許容する2色候補には起動コストやタッチを含めません。
 - `--observed-packs` のみ `packs.bin` を読み、別ファイル `observed_supply.json` に24パックの期待枚数、各カードの出現確率、指定2色での役割別期待枚数を出力します。1パック内の共起を維持して24回独立抽出した場合の確率です。自席の取得率、競合、コンボ成功率は未推定です。事前分析だけを再実行した場合、既存の実測ファイルは更新されません。
-- `--pool` は「枚数 英語名」を1行ずつ指定します。 `--deck` を付けると40枚を要求し、The Destruction of Praxis があれば先手12枚で土地名6種類以上を引く確率を組合せで求めます。非基本土地も入力できます。生成された土地や土地サーチ、実際のプレイ順は含めません。
+- `--pool` は「枚数 英語名」を1行ずつ指定します。 `--deck` を付けると40枚を要求し、非基本土地を含めて土地名を列挙します。特定の能力の成立確率は求めません。
 - `--set-prior` は集計時と同じタグ抽出を初回に実行し、ピック時は取得済みとパック内の候補を分け、比較時は分類前から自分のデッキだけの情報を付与します。コピー枚数を合計し、土地名や種族の重複は除きます。異なる役割同士は重複し得ます。実績のカード指標は別の `--card-metrics` で選択します。既存の評価分布や対戦相手Botの設定は変更しません。
 - `scripts/trk_mechanics.py` のタグは本文パターンによる候補抽出です。戦略名、想定色、コバヤシマルの敗北条件と回避方法の分類は事前定義です。強さや実現性を自動採点せず、対象の合法性、タイミング、競合をカード本文から確認します。既存のRust構築と戦闘シミュレーションには基本土地の制約が残ります。
 
-### TRK-v2 条件別の採用評価
+### コンボとシナジーのLLM補正
 
 [評価表](data/trk/prior/conditional.tsv) と [比較結果](data/trk/prior/validation.md) を参照してください。TRK-v1 の grade とカード換算値は維持します。V2は過去のTRK実績を見た上で作成した開発用仮説です。推論時は勝率、取得順、封入率を読み込みません。
 
 ```sh
 # 個別カードの一次評価と二次評価
 python3 scripts/conditional.py "Kobayashi Maru Scenario"
-# 実際の40枚に合わせた評価。非基本土地に対応
+# 40枚からLLM用の確認項目と本文を出力。非基本土地に対応
 python3 scripts/conditional.py --deck deck.txt
 # 既存の比較機能で固定値を確認
 python3 scripts/card_metrics.py --card-metrics grade,base,gih
@@ -366,10 +366,11 @@ python3 scripts/card_metrics.py --card-metrics grade,base,gih
 python3 scripts/pick.py --conditional --set-prior --mock --picks 42 --log runs/conditional.jsonl
 # 分類後に両デッキの条件別評価を独立して付与
 target/release/draft-cli trk-deck 42 0 | python3 scripts/judge.py --conditional --set-prior --plans examples/trk42-plans.json
-# カード単位の検証。--games を付けると完成デッキ単位も実行
+# 旧方式の再現専用。--games を付けると旧閾値の検証も実行
 python3 scripts/benchmark_conditional.py --games data/raw/game_data_public.TRK.PremierDraftCombined.csv.gz
 ```
 
-- 134種に対して主な成立条件を1つずつ設定しました。standard 未満で floor、strong 以上で ceiling、その他は base です。残りのカードは3値とも一次評価を引き継ぎます。土地はデッキの採用評価平均から除きます。
-- 根拠は scripts/conditional.py の LABELS と Support.value にあります。原則として評価対象の1枚は供給数から外します。土地は名前の種類数、宇宙船は正の印刷パワーを持つ生物枚数から他の宇宙船枚数を引いた値です。カードを引く順序や配備コストを厳密にシミュレートした値ではありません。
-- `--conditional` は任意です。ピック中は不足を保留して base を維持し、現パックの別候補を取得済みとして数えません。プール全体の色や最終採用可否はLLMが確認します。比較時は分類から数値を伏せ、条件別の採用評価を5段階の文言で渡します。段階の境界は1.5、2.5、3.5、4.5です。 `--card-metrics base` 等は別途、固定評価のカード種間での相対値を渡します。既存のRust Botと固定6軸の配点は変わりません。
+- `--conditional` を付けると、カード本文と構成をもとにLLMが補正を決めます。134種には確認項目を渡します。他のカードの組み合わせも評価できます。必要な相方、順序、色、リスク、リソースの競合を確認します。コンボの成立率や誘発回数をシミュレートせず、採用枚数による自動加減点も行いません。
+- ピックでは選んだカードの補正を `adjustments` 配列で返します。デッキ比較では戦略分類を終えた後、順序ごとに `adjustments.A` と `adjustments.B` の各配列に記録します。要素は `{"card":"Kobayashi Maru Scenario","direction":"up","reason":"譲渡役を確保済み。敗北誘発前に渡す必要がある"}` の形式です。direction は up、down、hold のいずれか。補正なしは空配列です。以前の比較回答を再生する場合はフラグを外すか、補正を含む回答を用意してください。
+- `--mock` は先頭のカードを選び、補正を生成しません。 `--set-prior` は構成情報、 `--card-metrics base` などは静的な事前値を追加する独立のオプションです。Rustの通常の展開・戦闘シミュレーションは維持します。
+- [TRK-v2の検証記録](data/trk/prior/validation.md) は過去の枚数閾値方式の結果です。旧補正処理は比較再現用の `legacy_conditions.py` に隔離しました。LLM補正の精度は未検証です。

@@ -6,7 +6,6 @@ from hashlib import sha256
 import json
 from itertools import combinations
 from pathlib import Path
-from math import comb
 from statistics import fmean
 import struct
 
@@ -105,19 +104,6 @@ def partners(table):
             for k,note in COMBOS.items() for n,c in table.items() if k in c['tags']]
 
 
-def distinct_probability(land_counts,draws,minimum):
-    """Exact distinct names in the first draws of a 40-card deck, ignoring search."""
-    ways = {(0,0):1}
-    for copies in land_counts:
-        nxt = Counter()
-        for (taken,distinct),weight in ways.items():
-            for n in range(min(copies,draws-taken)+1):
-                nxt[taken+n,distinct+(n>0)] += weight*comb(copies,n)
-        ways = nxt
-    other = 40-sum(land_counts)
-    return sum(w*comb(other,draws-t) for (t,d),w in ways.items() if d>=minimum)/comb(40,draws)
-
-
 def eligible_card(item,pair):
     colors = set(item['color'])-{'C'}
     return item['kind']!='land' and (colors<=pair or (item['hybrid'] and bool(colors & pair)))
@@ -186,9 +172,6 @@ def context(pool, candidates=(), *, deck=False):
     if 'worlds' in active:
         result['land_names'] = sorted(lands)
         result['land_note'] = '現在のリストのみ。後で加える基本土地や戦場到達率は含まない'
-        if deck and 'The Destruction of Praxis' in names:
-            result['praxis'] = dict(note='先手T6までの12枚で土地6種類を引く確率。色、加速、追加ドロー、サーチ、マリガンを無視',
-                                    p_six=round(distinct_probability([owned[n] for n in lands],12,6),5))
     if 'federation' in active:
         result['nonborg_types'] = sorted(types)
     if 'station' in active:

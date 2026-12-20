@@ -200,6 +200,13 @@ def review(state, ask):
             raise ValueError("Expected card names in the supplied decks")
         if 'strategy' in data['A']:
             strategy.check_assessments(data, reply)
+        if 'conditional' in data['A']:
+            from conditional import validate
+            adjustments = reply.get('adjustments')
+            if not isinstance(adjustments,dict) or set(adjustments)!={'A','B'}:
+                raise ValueError('Expected adjustments for A and B')
+            for label in 'AB':
+                validate(adjustments[label],data[label]['list'])
         reports.append(reply)
     first, second = (r['winner'] for r in reports)
     mapped = {'A':'B','B':'A'}.get(second,second)
@@ -251,7 +258,8 @@ def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=Fals
         scores.update(delta_A_B=delta, higher='A' if delta > 0 else 'B' if delta < 0 else 'tie')
     selected = relative.comparison_input(selected)
     if use_conditional:
-        from conditional import evidence as conditional_evidence
+        from conditional import JUDGE, evidence as conditional_evidence
+        decision_prompt += '\n' + JUDGE
         for label in 'AB':
             selected[label]['conditional'] = conditional_evidence(state[label]['list'],deck=True)
     if set_prior:
@@ -288,7 +296,7 @@ def main():
     parser.add_argument('--endpoint')
     parser.add_argument('--model')
     parser.add_argument('--set-prior', action='store_true', help='Include TRK mechanic and combo context')
-    parser.add_argument('--conditional',action='store_true',help='TRK-v2 context-dependent grade bands')
+    parser.add_argument('--conditional',action='store_true',help='Request qualitative LLM interaction adjustments')
     card_metrics.options(parser)
     args = parser.parse_args()
     if args.reports and (not args.plans or args.endpoint):

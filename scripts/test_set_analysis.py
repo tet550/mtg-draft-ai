@@ -1,5 +1,4 @@
 import json
-from math import comb
 import struct
 import unittest
 from unittest.mock import patch
@@ -9,11 +8,6 @@ from trk_mechanics import tags
 
 
 class SetAnalysisTest(unittest.TestCase):
-    def test_land_probability(self):
-        self.assertEqual(sa.distinct_probability([8,9],12,6),0)
-        self.assertAlmostEqual(sa.distinct_probability([1]*6,12,6),comb(34,6)/comb(40,12))
-        self.assertAlmostEqual(sa.distinct_probability([8,9],2,2),72/comb(40,2))
-
     def test_text_matches(self):
         def match(text):
             return tags(dict(type='Sorcery',text=text))
@@ -54,8 +48,8 @@ class TRKIntegrationTest(unittest.TestCase):
         self.assertEqual(data['plans']['beam']['payoffs'],0)
         self.assertEqual(sa.context({'Anthropological Mission':1,'Make It So':2})['engines']
                          ['Anthropological Mission']['other_sources'],2)
-        self.assertEqual(sa.context({'Island':8,'Swamp':9,'The Destruction of Praxis':1,
-                                     'Make It So':22},deck=True)['praxis']['p_six'],0)
+        self.assertNotIn('praxis',sa.context({'Island':8,'Swamp':9,'The Destruction of Praxis':1,
+                                     'Make It So':22},deck=True))
         with self.assertRaises(ValueError):
             sa.context({'unknown':1})
 

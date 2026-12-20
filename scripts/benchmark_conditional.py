@@ -8,7 +8,8 @@ from math import sqrt
 from build_card_stats import rows, GAMES
 from card_metrics import filtered, nonlands
 from card_value import KINDS
-from conditional import prior, RULE, Support, LEVELS
+from conditional import prior, RULE, LEVELS
+from legacy_conditions import Support
 from trk_cards import NAMES
 
 
