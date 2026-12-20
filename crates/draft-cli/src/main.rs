@@ -2,6 +2,7 @@ mod agent;
 mod bot;
 mod deck;
 mod report;
+mod tempo;
 use bot::{Bots, Policy};
 mod trk;
 use draft_core::{Draft, Packs, SEATS};
@@ -9,6 +10,23 @@ use std::{hint::black_box, time::Instant};
 
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|s| s == "trk-tempo") {
+        args.next();
+        let seed = args
+            .next()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or_else(|| usage());
+        let trials = args
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|n| *n > 0 && args.next().is_none())
+            .unwrap_or_else(|| usage());
+        if let Err(e) = tempo::run(seed, trials) {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if matches!(
         args.peek().map(String::as_str),
         Some("trk-deck" | "trk-eval")
@@ -127,7 +145,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+        "Usage: draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
     );
     std::process::exit(2);
 }

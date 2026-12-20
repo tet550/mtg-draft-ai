@@ -105,11 +105,13 @@ cargo run --release --locked -p draft-cli -- trk-eval 42 1000
 
 集計の分母は2色以内で非土地23枚が揃った席数（built）です。early は2マナ以下のクリーチャー、mv3 は3マナの非土地です。pool_early_le2_in_selected_pair は補正後の採用色で取得プール全体にも軽量クリーチャーが2枚以下の席数です。勝率推定は行いません。
 
-同梱の data/trk/deck.tsv は [MTGJSON](https://mtgjson.com/) のキャッシュからカード名、分類、マナ総量、通常色シンボルを辞書順で抽出しています。再生成には `python3 scripts/trk_cards.py` の後に `python3 scripts/trk_deck.py` を実行します。
+同梱の data/trk/deck.tsv は [MTGJSON](https://mtgjson.com/) のキャッシュからカード名、分類、マナ総量、通常色シンボル、推定パワー、伝説・Xのフラグを辞書順で抽出しています。再生成には `python3 scripts/trk_cards.py` の後に `python3 scripts/trk_deck.py` を実行します。
 
 ## 40枚デッキの相対評価（試作）
 
 ```sh
+# 初回およびRust側の更新時にビルド
+cargo build --release --locked
 # 初回のみ、カード情報を取得
 python3 scripts/trk_cards.py
 # 同一プールの構築前後をオフラインで比較
@@ -123,3 +125,24 @@ python3 scripts/judge.py a.txt b.txt
 外部での判定を選ぶ場合だけ `--endpoint URL --model NAME` を指定します。指定先に両方のリスト、カード情報、指標を2回送信し、設定済みなら DRAFT_API_KEY を使います。順番を逆にした2回目の判定を元の向きに変換し、不一致は inconsistent、互角は tie、根拠不足は unknown として区別します。swapped 内の説明ではAとBが逆です。判定はモデルの選好で、勝率ではありません。精度は実績との照合が必要です。
 
 テストは `python3 -m unittest discover -s scripts` で実行できます。
+
+### 4ターン目までの展開評価
+
+`judge.py` は既定でリリースビルドの `trk-tempo` を使い、先手・後手別の結果を各デッキの tempo に追加します。従来の支払い可能性だけを計測する場合は `--no-tempo` を指定します。データやRustの変更後は再ビルドしてください。
+
+- 初手7枚からその時点の手札だけを使い、土地を毎ターン最大1枚置きます。支払うマナ、追加するパワー、呪文数の順に大きくなる組み合わせを選び、同点なら土地の色の偏りを抑えます。
+- mana_spent は累計使用マナの平均、multi_spell は1ターンに2呪文以上唱えるターンが少なくとも一度ある割合。power_t3 と power_t4 は各ターン終了時の推定総パワーの平均、positive_power_t2 は2ターン目に正のパワーを出せた割合、power8_t4 は4ターン目に8以上の割合です。
+- 基本土地、混成、同名伝説の重複回避に対応。印刷パワーに scripts/trk_deck.py の7種の即時トークンを加算します。X呪文は除外し、可変パワーは0とします。マリガン、加速、追加ドロー、相手、戦闘、配備、強化、呪文の対象や追加コストは未処理です。値は支払いと展開の目安で、実際の攻撃力や勝率を示しません。
+
+### 17Landsの勝敗との比較
+
+[17Lands TRK PremierDraftCombined 対戦CSV](https://data.17landscapes.com/analysis_data/game_data/game_data_public.TRK.PremierDraftCombined.csv.gz) の2026-12-08版（CC BY 4.0）を圧縮状態で指定します。
+
+```sh
+cargo build --release --locked
+python3 scripts/benchmark_tempo.py data/raw/game_data_public.TRK.PremierDraftCombined.csv.gz
+```
+
+PremierDraftの完走記録から全試合同一デッキ、40枚、基本土地2種類計17枚、2色タッチなしを選びます。赤黒は開発用に分けます。出力は各指標名、7勝側の値が大きい組数（同値は0.5）、色ペア内で指標の低い順に5分割した各群の合算ゲーム勝率です。negative_alsa は非土地の平均ALSAの符号を反転。t2_body は先手8枚から生物を支払える確率の厳密値です。各指標は先手で比較します。
+
+組比較では色・ランク・過去勝率区分が同じで区分値0.35以上の7勝と0〜2勝を出現順に重複なく組みます。五分位の集計ではこれらのランク・勝率条件を課しません。LLM判定や外部通信は行いません。

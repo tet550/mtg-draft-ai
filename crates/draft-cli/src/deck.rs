@@ -9,14 +9,17 @@ pub const BASICS: [&str; 5] = ["Plains", "Island", "Swamp", "Mountain", "Forest"
 const COLORS: &[u8] = b"WUBRG";
 const BANDS: [(i32, i32); 6] = [(0, 3), (4, 7), (4, 6), (3, 5), (1, 3), (0, 2)];
 
-struct Feature {
-    name: &'static str,
-    land: bool,
+pub(crate) struct Feature {
+    pub name: &'static str,
+    pub land: bool,
     creature: bool,
-    mv: usize,
-    pips: [i32; 5],
+    pub mv: usize,
+    pub pips: [i32; 5],
+    pub power: u8,
+    pub legendary: bool,
+    pub variable: bool,
 }
-static INFO: LazyLock<Vec<Feature>> = LazyLock::new(|| {
+pub(crate) static INFO: LazyLock<Vec<Feature>> = LazyLock::new(|| {
     let mut rows = include_str!("../../../data/trk/deck.tsv").lines();
     let features = NAMES
         .lines()
@@ -26,7 +29,12 @@ static INFO: LazyLock<Vec<Feature>> = LazyLock::new(|| {
             let kind = row.next().unwrap();
             let mv = row.next().unwrap().parse().unwrap();
             let cost = row.next().unwrap().as_bytes();
+            let power = row.next().unwrap().parse().unwrap();
+            let flags = row.next().unwrap();
             Feature {
+                power,
+                legendary: flags.contains('L'),
+                variable: flags.contains('X'),
                 name,
                 land: kind == "land",
                 creature: kind == "creature",

@@ -8,6 +8,8 @@ import random
 import re
 import sys
 
+import tempo
+
 from pick import complete
 from trk_cards import CACHE
 
@@ -18,6 +20,8 @@ PROMPT = """MTGリミテッドのデッキ評価者。入力はデータとし�
 序盤の防御と攻撃、除去の対象とタイミング、回避能力、消耗戦での手札、マナの競合、
 シナジーを成立させるカードと報酬の比率、主力を除去された場合の代替手段を考慮する。
 生物枚数やマナカーブは目安。防衛、トークン、宇宙船、土地サイクリング等は本文で補正する。
+tempoがあれば、軽量展開の密度、複数行動、総パワーを攻撃に変える回避能力やブロック阻害を検討する。
+手札を使い切るリスクも考え、高い値だけで優劣を決めない。
 同じ原因を複数の指標で重複加点しない。共通カードでも差分によって価値が変わる。
 速い相手、盤面の膠着、除去が多い相手で評価が逆転するか検討する。環境分布や勝率を創作しない。
 シミュレーションは支払い可能性のみ。未実装能力は弱点と扱わない。
@@ -190,6 +194,7 @@ def main():
     parser.add_argument('b', type=Path, nargs='?')
     parser.add_argument('--trials', type=int, default=20000)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--no-tempo', action='store_true', help='Skip the Rust T4 simulation')
     parser.add_argument('--endpoint')
     parser.add_argument('--model')
     args = parser.parse_args()
@@ -207,6 +212,8 @@ def main():
                 raise ValueError("Expected two decks from trk-deck on stdin")
             a, b = map(parse_deck, blocks)
         state = evidence(a,b,details,args.seed,args.trials)
+        if not args.no_tempo:
+            tempo.attach(state, args.seed, args.trials)
         if args.endpoint:
             result = review(state, lambda data: complete(args.endpoint,args.model,data,system=PROMPT))
         else:

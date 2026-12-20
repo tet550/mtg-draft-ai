@@ -5,6 +5,14 @@ import re
 from trk_cards import CACHE, NAMES, ROOT
 
 
+# Immediate token power only. For modal spells choose the token mode.
+TOKEN_POWER = {
+    'Boarding Action': 2, 'Adversary by Algorithm': 3, 'Assembly Specialist': 1,
+    'Captain Jonathan Archer': 1, 'Captain James T. Kirk': 1, 'Make It So': 1,
+    'Holo-Engineer': 3,
+}
+
+
 def features(card):
     if 'Land' in card['type']:
         return 'land', 0, ''
@@ -21,4 +29,8 @@ if __name__ == '__main__':
     with (ROOT / 'data/trk/deck.tsv').open('w', encoding='utf8', newline='') as out:
         for name in NAMES:
             kind, value, pips = features(details[name])
-            print(name, kind, value, pips or '-', sep='\t', file=out)
+            card = details[name]
+            power = card.get('power', '0') if kind == 'creature' else '0'
+            power = (int(power) if power.isdigit() else 0) + TOKEN_POWER.get(name, 0)
+            flags = ('L' if 'Legendary' in card['type'] else '') + ('X' if 'X' in card.get('manaCost', '') else '')
+            print(name, kind, value, pips or '-', power, flags or '-', sep='\t', file=out)
