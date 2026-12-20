@@ -2,7 +2,7 @@
 use draft_core::{CardId, Packs};
 
 const DATA: &[u8] = include_bytes!("../../../data/trk/packs.bin");
-const NAMES: &str = include_str!("../../../data/trk/cards.txt");
+pub(crate) const NAMES: &str = include_str!("../../../data/trk/cards.txt");
 const BYTES: usize = 14 * size_of::<CardId>();
 pub const COUNT: usize = DATA.len() / BYTES;
 const _: () = assert!(COUNT > 0 && DATA.len().is_multiple_of(BYTES));
@@ -11,7 +11,7 @@ pub struct Sampler(pub u64);
 
 impl Sampler {
     // SplitMix64 with fixed arithmetic for reproducible cross-platform pods.
-    fn index(&mut self, n: usize) -> usize {
+    pub(crate) fn index(&mut self, n: usize) -> usize {
         self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);

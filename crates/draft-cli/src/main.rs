@@ -1,4 +1,6 @@
 mod agent;
+mod bot;
+use bot::{Bots, Policy};
 mod trk;
 use draft_core::{Draft, Packs, SEATS};
 use std::{hint::black_box, time::Instant};
@@ -6,16 +8,51 @@ use std::{hint::black_box, time::Instant};
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
     let mut sampler = None;
-    if args.peek().is_some_and(|arg| arg == "trk-agent") {
-        args.next();
-        let Some(seed) = args
+    if args
+        .peek()
+        .is_some_and(|arg| arg == "trk-agent" || arg == "trk-bot")
+    {
+        let bench = args.next().unwrap() == "trk-bot";
+        let seed = args
             .next()
-            .and_then(|v| v.parse().ok())
-            .filter(|_| args.next().is_none())
-        else {
-            usage()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or_else(|| usage());
+        let count = if bench {
+            args.next()
+                .and_then(|v| v.parse::<u32>().ok())
+                .filter(|&n| n > 0)
+                .unwrap_or_else(|| usage())
+        } else {
+            0
         };
-        if let Err(err) = agent::run(seed, std::io::stdin().lock(), std::io::stdout().lock()) {
+        let policy = Policy::parse(&args.next().unwrap_or_else(|| "alsa-color".into()))
+            .unwrap_or_else(|| usage());
+        if args.next().is_some() {
+            usage()
+        }
+        if bench {
+            let mut packs = trk::Sampler(seed);
+            let start = Instant::now();
+            for i in 0..count {
+                let mut draft = Draft::new(packs.pod());
+                let mut bots = Bots::new(seed.wrapping_add(u64::from(i)), policy);
+                while !draft.finished() {
+                    black_box(bots.advance(&mut draft, None));
+                }
+            }
+            let elapsed = start.elapsed().as_secs_f64();
+            println!(
+                "TRK {policy:?}: {count} pods in {elapsed:.4}s ({:.0} pods/s)",
+                f64::from(count) / elapsed
+            );
+            return;
+        }
+        if let Err(err) = agent::run(
+            seed,
+            policy,
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+        ) {
             eprintln!("{err}");
             std::process::exit(1);
         }
@@ -67,6 +104,8 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("Usage: draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed>");
+    eprintln!(
+        "Usage: draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+    );
     std::process::exit(2);
 }

@@ -70,7 +70,7 @@ def run(args):
     if args.endpoint:
         check_rarities(details)
     command = ["cargo", "run", "--quiet", "--release", "--locked", "-p", "draft-cli",
-               "--", "trk-agent", str(args.seed)]
+               "--", "trk-agent", str(args.seed), args.bots]
     pool = Counter()
     plan = ""
     log = nullcontext(None)
@@ -96,7 +96,7 @@ def run(args):
             label = f"P{state['round']}P{state['pick']}"
             print(f"{label} [{selected}] {NAMES[selected]} | {decision['reason']} | {plan}", flush=True)
             if output:
-                row = dict(seed=args.seed, model=args.model or "mock", step=label, pack=pack, **decision)
+                row = dict(seed=args.seed, bots=args.bots, model=args.model or "mock", step=label, pack=pack, **decision)
                 print(json.dumps(row, ensure_ascii=False), file=output, flush=True)
         proc.stdin.close()
         if proc.wait():
@@ -110,6 +110,7 @@ if __name__ == "__main__":
     mode.add_argument("--endpoint", help="Full Chat Completions URL")
     parser.add_argument("--model")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--bots", choices=["alsa-color", "alsa", "first"], default="alsa-color")
     parser.add_argument("--picks", type=int, default=1)
     parser.add_argument("--log", type=Path)
     args = parser.parse_args()
