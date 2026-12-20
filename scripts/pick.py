@@ -2,6 +2,7 @@
 import argparse
 import card_metrics
 import archetypes
+import fit
 import set_analysis
 from collections import Counter
 from contextlib import nullcontext
@@ -92,6 +93,8 @@ def run(args):
         for step in range(args.picks):
             pack = json.loads(proc.stdout.readline())
             state = observation(step, pack, pool, plan, details)
+            if details:
+                state['structure'] = fit.pick({NAMES[i]:n for i,n in pool.items()},[NAMES[i] for i in pack])
             if use_adjustments:
                 from conditional import PICK, evidence, validate as check_adjustments
                 state['conditional'] = evidence({NAMES[i]:n for i,n in pool.items()},[NAMES[i] for i in pack])
@@ -122,6 +125,8 @@ def run(args):
                 print(json.dumps(decision['adjustments'],ensure_ascii=False),flush=True)
             if output:
                 row = dict(seed=args.seed, bots=args.bots, model=args.model or "mock", step=label, pack=pack, **decision)
+                if 'structure' in state:
+                    row['structure'] = state['structure']
                 if use_adjustments:
                     row['conditional'] = state['conditional']
                 if with_roles:

@@ -9,6 +9,7 @@ import random
 import re
 import sys
 
+import fit
 import early
 import card_metrics
 import archetypes
@@ -28,13 +29,8 @@ PROMPT = """MTGリミテッドのデッキ評価者。入力はデータとし�
 序盤の防御と攻撃、除去の対象とタイミング、回避能力、消耗戦での手札、マナの競合、
 シナジーを成立させるカードと報酬の比率、主力を除去された場合の代替手段を考慮する。
 生物枚数やマナカーブは目安。防衛、トークン、宇宙船、土地サイクリング等は本文で補正する。
-tempoがあれば、軽量展開の密度、複数行動、総パワーを攻撃に変える回避能力やブロック阻害を検討する。
-手札を使い切るリスクも考える。
-attackとdefendは独立した仮想盤面。同じ生物で同時に攻防できると仮定しない。回避の増分はattackに含まれる。
-resourcesは補充や再利用、interactionは干渉の手動概算。実戦で得た枚数や勝率ではない。
 同じ原因を複数の根拠として扱わない。共通カードでも差分によって価値が変わる。
 速い相手、盤面の膠着、除去が多い相手で評価が逆転するか検討する。環境分布や勝率を創作しない。
-シミュレーションは支払い可能性のみ。未実装能力は弱点と扱わない。
 総合判定を覆しうる反証を1つ挙げる。実質互角はtie、根拠不足はunknown。
 次のJSON形式のみで各説明を簡潔な日本語で出力する。cardsは入力中の正式なカード名。
 {"winner":"A|B|tie|unknown","plan_A":"...","plan_B":"...","key_difference":"...",
@@ -199,7 +195,13 @@ def review(state, ask):
         if not isinstance(reply.get('cards'), list) or not reply['cards'] or not all(
                 isinstance(n,str) and n in state['cards'] for n in reply['cards']):
             raise ValueError("Expected card names in the supplied decks")
-        if 'strategy' in data['A']:
+        if 'fit' in data['A']:
+            assessments = reply.get('assessments')
+            if not isinstance(assessments,dict) or not all(
+                    isinstance(assessments.get(k),dict) and
+                    all(strategy.text(assessments[k].get(m)) for m in ('fit','roles')) for k in 'AB'):
+                raise ValueError('Assess fit and roles for both decks')
+        elif 'strategy' in data['A']:
             strategy.check_assessments(data, reply)
         if 'conditional' in data['A']:
             from conditional import validate
@@ -219,11 +221,21 @@ def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=Fals
                   use_archetypes=False, role_feedback=None):
     classification = strategy.CLASSIFY if diagnostics and 'axes' in state['A'] else strategy.BASIC_CLASSIFY
     decision_prompt = PROMPT + '\n' + strategy.SELECTIVE
+    structural = 'fit' in state['A']
+    if structural:
+        classification = fit.CLASSIFY
+        decision_prompt = PROMPT + '\n' + fit.DECIDE
+
+    def request(label):
+        if structural:
+            return fit.request(state[label],state['cards'])
+        return strategy.request(state,label)
+
     if set_prior:
         state = dict(state, **{k:dict(state[k],set_prior=set_analysis.context(state[k]['list'],deck=True))
                                for k in 'AB'})
     if plans is None and ask is None:
-        setup = dict(classification={label: strategy.request(state, label) for label in 'AB'},
+        setup = dict(classification={label: request(label) for label in 'AB'},
                     classification_system=classification, system=decision_prompt)
         if diagnostics:
             setup["evidence"] = state
@@ -234,7 +246,15 @@ def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=Fals
     def classify(label, data):
         return plans[label] if plans is not None else ask(classification, data)
 
-    selected = strategy.prepare(state, classify, legacy=plans is not None, diagnostics=diagnostics)
+    if structural:
+        selected = dict(state)
+        for label in 'AB':
+            if label=='B' and state['A']['list']==state['B']['list']:
+                selected[label] = dict(selected['A'])
+            else:
+                selected[label] = fit.select(state[label],classify(label,request(label)))
+    else:
+        selected = strategy.prepare(state, classify, legacy=plans is not None, diagnostics=diagnostics)
     if card_keys:
         selected['cards'] = card_metrics.attach(selected['cards'],card_keys,min_samples)
         selected['scope'] += ' '+card_metrics.GUIDE
@@ -258,7 +278,8 @@ def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=Fals
                                    else 'tie' if not any(gaps.values()) else 'weight_dependent')
         delta = round(scores['A']['overall']-scores['B']['overall'], 2)
         scores.update(delta_A_B=delta, higher='A' if delta > 0 else 'B' if delta < 0 else 'tie')
-    selected = relative.comparison_input(selected)
+    if not structural:
+        selected = relative.comparison_input(selected)
     if use_archetypes or role_feedback:
         for label in 'AB':
             selected[label]['archetypes'] = archetypes.evidence(
@@ -279,12 +300,12 @@ def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=Fals
         result = review(selected, lambda _: next(answers))
     elif ask is None:
         inputs = dict(system=decision_prompt, original=selected, swapped=reverse(selected))
-        if diagnostics:
+        if scores:
             inputs["scores"] = scores
         return inputs
     else:
         result = review(selected, lambda data: ask(decision_prompt, data))
-    if diagnostics:
+    if scores:
         result['scores'] = scores
     result['profiles'] = {label: selected[label] for label in 'AB'}
     return result
@@ -296,8 +317,8 @@ def main():
     parser.add_argument('b', type=Path, nargs='?')
     parser.add_argument('--trials', type=int, default=20000)
     parser.add_argument('--seed', type=int, default=42)
-    parser.add_argument('--no-tempo', action='store_true', help='Skip the Rust T4 simulation')
-    parser.add_argument('--diagnostics', action='store_true', help='Include local measurements or scores outside the model input')
+    fit.options(parser)
+    parser.add_argument('--diagnostics', action='store_true', help='Include local structural evidence during classification')
     parser.add_argument('--plans', type=Path, help='Reuse classifications keyed by A and B')
     parser.add_argument('--reports', type=Path, help='Validate two offline reports with --plans')
     parser.add_argument('--endpoint')
@@ -322,13 +343,15 @@ def main():
             if len(blocks) != 2:
                 raise ValueError("Expected two decks from trk-deck on stdin")
             a, b = map(parse_deck, blocks)
-        state = evidence(a,b,details,args.seed,args.trials)
-        if not args.no_tempo:
-            tempo.attach(state, args.seed, args.trials)
-            for label, deck in [('A', a), ('B', b)]:
-                side = state[label]
-                profile = ratings.evaluate(deck, side['tempo'])
-                side['axes'] = {name: profile[name] for name in ratings.GROUPS}
+        gate = (dict(status='skipped') if args.no_tempo else
+                fit.gate(dict(A=a,B=b),args.seed,args.trials,args.min_mana))
+        if gate['status']=='rebuild':
+            print(json.dumps(dict(verdict='curve_rejected',curve_gate=gate),indent=2))
+            return
+        state = dict(format='TRK Premier Draft', scope=fit.GUIDE,
+                     cards={n:details[n] for n in sorted(set(a)|set(b))},
+                     A=fit.profile(a), B=fit.profile(b), only_A=dict(a-b), only_B=dict(b-a))
+
         def ask(system, data):
             return complete(args.endpoint, args.model, data, system=system)
 
@@ -341,6 +364,7 @@ def main():
                                use_conditional=args.conditional,
                                use_archetypes=args.archetypes or bool(args.role_feedback),
                                role_feedback=archetypes.reading(args.role_feedback,args.min_samples))
+        result["curve_gate"] = gate
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, KeyError, IndexError) as err:
         sys.exit(f"Review failed: {err}")

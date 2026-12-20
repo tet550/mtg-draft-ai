@@ -112,11 +112,10 @@ def weighted(axes, weights):
 def main():
     import argparse
     import sys
-    from judge import parse_deck, evidence
+    from judge import parse_deck
     from pick import complete
     from trk_cards import CACHE
-    from tempo import simulate
-    import strategy
+    import fit
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plan', type=Path, help='One classification or a paired JSON with --side')
@@ -124,6 +123,9 @@ def main():
     parser.add_argument('--endpoint')
     parser.add_argument('--model')
     parser.add_argument('--request', action='store_true', help='Print blind classification input only')
+    fit.options(parser)
+    parser.add_argument('--seed',type=int,default=42)
+    parser.add_argument('--trials',type=int,default=20000)
     args = parser.parse_args()
     if bool(args.endpoint) != bool(args.model) or (args.side and not args.plan):
         parser.error('Use --endpoint with --model and --side with --plan')
@@ -131,28 +133,22 @@ def main():
         parser.error('Choose only one of --plan, --endpoint or --request')
     try:
         deck = parse_deck(sys.stdin.read())
-        if args.plan or args.endpoint or args.request:
-            details = json.loads(CACHE.read_text(encoding='utf8'))
-            state = evidence(deck, deck, details, 42, 10000)
-            side = state['A']
-            data = strategy.request(state, 'A', full=True)
+        gate = (dict(status='skipped') if args.no_tempo else
+                fit.gate({'deck':deck},args.seed,args.trials,args.min_mana))
+        result = dict(curve_gate=gate)
+        if gate['status']!='rebuild':
+            side = fit.profile(deck)
+            if args.endpoint or args.request:
+                data = fit.request(side,json.loads(CACHE.read_text(encoding='utf8')))
             if args.request:
-                print(json.dumps(dict(system=strategy.CLASSIFY, input=data), ensure_ascii=False, indent=2))
-                return
-            if args.plan:
-                plan = json.loads(args.plan.read_text(encoding='utf8'))
-                if args.side:
-                    plan = plan[args.side]
+                result.update(system=fit.CLASSIFY,input=data)
             else:
-                plan = complete(args.endpoint, args.model, data, system=strategy.CLASSIFY)
-        stats = simulate([sorted(IDS[n] for n in deck.elements())],42,10000,combat=True)[0]
-        result = evaluate(deck, stats)
-        result['early_rates'] = early.probabilities(deck)
-        if args.plan or args.endpoint:
-            side.update(tempo=stats, axes={k: result[k] for k in GROUPS})
-            selected = strategy.select(side, plan, legacy=bool(args.plan))
-            result['fixed_overall'] = result.pop('overall')
-            result.update(strategy=selected['strategy'], **weighted(side['axes'], plan['weights']))
+                if args.plan:
+                    plan = json.loads(args.plan.read_text(encoding='utf8'))
+                    side = fit.select(side,plan[args.side] if args.side else plan)
+                elif args.endpoint:
+                    side = fit.select(side,complete(args.endpoint,args.model,data,system=fit.CLASSIFY))
+                result.update(guide=fit.GUIDE,profile=side)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
         sys.exit(f'Rating failed: {exc}')

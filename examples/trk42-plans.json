@@ -7,30 +7,9 @@
       "Those Old Scientists",
       "Suurok-Class Science Vessel"
     ],
-    "limit": "追加ドローや宇宙船の配備は簡易戦闘に反映されない",
-    "primary": [
-      {
-        "id": "resources",
-        "why": "消耗戦に入ったときに手札を維持できるか"
-      },
-      {
-        "id": "interaction",
-        "why": "大型を出すまで干渉を続けられるか"
-      }
-    ],
-    "risk": {
-      "id": "t2_response",
-      "why": "2ターン目にブロッカーか妨害で対応できるか"
-    },
-    "weights": {
-      "development": 10,
-      "attack": 5,
-      "defense": 15,
-      "resources": 30,
-      "interaction": 20,
-      "early_response": 20
-    },
-    "weight_reason": "Spockと宇宙船3枚で手札を補い、妨害と防御で長期戦に持ち込む。 序盤は妨害と生物で凌げるかを重視する。"
+    "limit": "宇宙船の配備とブロックが競合する",
+    "posture": "attrition",
+    "archetype": "spells"
   },
   "B": {
     "type": "青赤スペル・ミッドレンジ",
@@ -39,29 +18,8 @@
       "Starfleet Spanner Jockey",
       "Suurok-Class Science Vessel"
     ],
-    "limit": "呪文を唱えると防衛が外れる点や配備は戦闘に未反映",
-    "primary": [
-      {
-        "id": "t2_body_then_t3_noncreature",
-        "why": "展開後に非生物を続けられるか"
-      },
-      {
-        "id": "defense",
-        "why": "配備に回す前に各種の攻撃を受け止められるか"
-      }
-    ],
-    "risk": {
-      "id": "interaction",
-      "why": "生物優先で妨害が不足していないか"
-    },
-    "weights": {
-      "development": 20,
-      "attack": 15,
-      "defense": 20,
-      "resources": 15,
-      "interaction": 15,
-      "early_response": 15
-    },
-    "weight_reason": "Jockeyを2枚採用。序盤に地上を守り、呪文を続けて攻撃や配備に移る。"
+    "limit": "非生物呪文を引けないと防衛を解除しにくい",
+    "posture": "balanced",
+    "archetype": "spells"
   }
 }
