@@ -1,5 +1,7 @@
 mod agent;
 mod bot;
+mod deck;
+mod report;
 use bot::{Bots, Policy};
 mod trk;
 use draft_core::{Draft, Packs, SEATS};
@@ -7,6 +9,26 @@ use std::{hint::black_box, time::Instant};
 
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
+    if matches!(
+        args.peek().map(String::as_str),
+        Some("trk-deck" | "trk-eval")
+    ) {
+        let example = args.next().unwrap() == "trk-deck";
+        let seed = args
+            .next()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or_else(|| usage());
+        let value = args
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|_| args.next().is_none())
+            .unwrap_or_else(|| usage());
+        return match (example, value) {
+            (true, n) if (n as usize) < SEATS => report::example(seed, n as usize),
+            (false, n) if n > 0 => report::compare(seed, n),
+            _ => usage(),
+        };
+    }
     let mut sampler = None;
     if args
         .peek()
@@ -105,7 +127,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+        "Usage: draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
     );
     std::process::exit(2);
 }

@@ -21,14 +21,15 @@ impl Policy {
     }
 }
 
-struct Card {
+pub(crate) struct Card {
+    pub alsa: i32,
     base: usize,
     credit: u16,
-    mask: u8,
-    hybrid: bool,
+    pub mask: u8,
+    pub hybrid: bool,
 }
 
-static CARDS: LazyLock<Vec<Card>> = LazyLock::new(|| {
+pub(crate) static CARDS: LazyLock<Vec<Card>> = LazyLock::new(|| {
     let mut rows = include_str!("../../../data/trk/alsa.tsv").lines();
     let cards = NAMES
         .lines()
@@ -46,6 +47,7 @@ static CARDS: LazyLock<Vec<Card>> = LazyLock::new(|| {
                 _ => panic!("invalid hybrid flag"),
             };
             Card {
+                alsa: (alsa * 1_000_000.0).round() as i32,
                 base: (1_000_000.0 * (-0.8 * (alsa - 1.0)).exp()).round() as usize,
                 credit: (10.0 - alsa).round().max(1.0) as u16,
                 mask,
@@ -180,6 +182,7 @@ mod tests {
         let factors = pool.factors(14);
         assert_eq!(factors, [64, 48, 2, 2, 2]);
         let mut card = Card {
+            alsa: 1_000_000,
             base: 1,
             credit: 6,
             mask: 5,
