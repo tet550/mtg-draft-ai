@@ -68,23 +68,31 @@ def features(color,deck):
     return [int(color==c) for c in ar.PAIRS]+[int(k in matched) for k in ar.PLANS]+[v/total for v in means]
 
 
+def design(rows,col):
+    import numpy as np
+    x = rows[:,:-8]
+    return x if col is None else np.column_stack((x,rows[:,col]-3))
+
+
+def calibrate(train,col):
+    import numpy as np
+    w,n = train[:,-2:].T
+    x = design(train,col)
+    beta = np.zeros(x.shape[1])
+    for _ in range(20):
+        p = 1/(1+np.exp(-x@beta))
+        h = x.T @ ((n*p*(1-p))[:,None]*x)
+        step = np.linalg.solve(h,x.T@(w-n*p))
+        beta += step
+        if abs(step).max()<1e-9:
+            break
+    return beta
+
+
 def predictions(train,test):
     import numpy as np
-    # Grouped binomial logistic calibration. Only Premier outcomes enter this fit.
-    w,n = train[:,-2:].T
-    def design(rows,col):
-        x = rows[:,:-8]
-        return x if col is None else np.column_stack((x,rows[:,col]-3))
     for col in [None,*range(-8,-2)]:
-        x = design(train,col)
-        beta = np.zeros(x.shape[1])
-        for _ in range(20):
-            p = 1/(1+np.exp(-x@beta))
-            h = x.T @ ((n*p*(1-p))[:,None]*x)
-            step = np.linalg.solve(h,x.T@(w-n*p))
-            beta += step
-            if abs(step).max()<1e-9:
-                break
+        beta = calibrate(train,col)
         yield 1/(1+np.exp(-design(test,col)@beta))
         if col in (-8,-6,-4):
             yield 1/(1+np.exp(-design(test,col+1)@beta))

@@ -186,7 +186,7 @@ impl Deck {
     }
 }
 
-fn eligible(id: CardId, pair: [usize; 2]) -> bool {
+pub(crate) fn eligible(id: CardId, pair: [usize; 2]) -> bool {
     let mask = (1 << pair[0]) | (1 << pair[1]);
     let c = &CARDS[id as usize];
     !INFO[id as usize].land && (c.mask & !mask == 0 || c.hybrid && c.mask & mask != 0)

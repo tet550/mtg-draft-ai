@@ -123,6 +123,22 @@ fn search(hand: &[Card], mut options: u16, lands: [u8; 2], a: Action, best: &mut
     }
 }
 
+pub(crate) fn mana_gate(deck: &crate::deck::Deck, trials: u32) -> f64 {
+    let mut ids = [0; 40];
+    for (slot, &id) in ids.iter_mut().zip(&deck.spells) {
+        *slot = id as usize;
+    }
+    let mut pos = 23;
+    for (color, n) in deck.pair.into_iter().zip(deck.stats.lands()) {
+        let id = INFO.iter().position(|f| f.name == BASICS[color]).unwrap();
+        ids[pos..pos + n as usize].fill(id);
+        pos += n as usize;
+    }
+    ids.sort_unstable();
+    let result = simulate(&compile(&ids).unwrap(), 42, trials, false);
+    (result[0] + result[6]) / 2.
+}
+
 #[cfg(test)]
 fn play(cards: &[Card; 11], draw: usize) -> [u64; 6] {
     develop(cards, draw, None)

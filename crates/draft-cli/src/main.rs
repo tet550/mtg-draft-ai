@@ -2,6 +2,7 @@ mod agent;
 mod bot;
 mod combat;
 mod deck;
+mod maximize;
 mod report;
 mod tempo;
 use bot::{Bots, Policy};
@@ -11,6 +12,43 @@ use std::{hint::black_box, time::Instant};
 
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
+    if args
+        .peek()
+        .is_some_and(|s| matches!(s.as_str(), "trk-max" | "trk-max-eval" | "trk-max-pick"))
+    {
+        let mode = args.next().unwrap();
+        let bench = mode == "trk-max-eval";
+        let seed = args
+            .next()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or_else(|| usage());
+        let pods = if bench {
+            args.next()
+                .and_then(|s| s.parse::<u32>().ok())
+                .filter(|n| *n > 0)
+                .unwrap_or_else(|| usage())
+        } else {
+            1
+        };
+        let samples = args
+            .next()
+            .unwrap_or_else(|| "8".into())
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=128).contains(n))
+            .unwrap_or_else(|| usage());
+        if args.next().is_some() {
+            usage()
+        }
+        if mode == "trk-max-pick" {
+            if let Err(e) = maximize::recommend(seed, samples, std::io::stdin().lock()) {
+                eprintln!("{e}");
+                std::process::exit(1)
+            }
+            return;
+        }
+        return maximize::run(seed, pods, samples, bench);
+    }
     if args
         .peek()
         .is_some_and(|s| s == "trk-tempo" || s == "trk-combat")
@@ -149,7 +187,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+        "Usage: draft-cli trk-max-pick <seed> [samples] | draft-cli trk-max <seed> [samples] | draft-cli trk-max-eval <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
     );
     std::process::exit(2);
 }
