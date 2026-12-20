@@ -106,3 +106,20 @@ cargo run --release --locked -p draft-cli -- trk-eval 42 1000
 集計の分母は2色以内で非土地23枚が揃った席数（built）です。early は2マナ以下のクリーチャー、mv3 は3マナの非土地です。pool_early_le2_in_selected_pair は補正後の採用色で取得プール全体にも軽量クリーチャーが2枚以下の席数です。勝率推定は行いません。
 
 同梱の data/trk/deck.tsv は [MTGJSON](https://mtgjson.com/) のキャッシュからカード名、分類、マナ総量、通常色シンボルを辞書順で抽出しています。再生成には `python3 scripts/trk_cards.py` の後に `python3 scripts/trk_deck.py` を実行します。
+
+## 40枚デッキの相対評価（試作）
+
+```sh
+# 初回のみ、カード情報を取得
+python3 scripts/trk_cards.py
+# 同一プールの構築前後をオフラインで比較
+cargo run --quiet --release --locked -p draft-cli -- trk-deck 42 0 | python3 scripts/judge.py --trials 100000
+# 任意の2デッキを比較（各行は枚数、空白、英語カード名。メイン40枚のみ）
+python3 scripts/judge.py a.txt b.txt
+```
+
+標準出力は評価用指示と入力JSONです。TRK、基本土地1〜2種類に対応。ピック担当者、ALSA、構築スコアは評価者に渡しません。共通カードは同じ位置で引き、差分のカードを対応付けます。先手と後手で各2万回、既定の乱数シードは42です。マリガンや初手補正はありません。T2の生物とT3の後続を順に唱えるためのマナが揃うかを、土地の色と物理カードの重複を考慮して調べます。引き順を見た上で可能な土地の置き方を探索します。ターン内の他の行動、対象の有無、戦闘やカード能力は処理しません。T3〜T5の土地指標はそのターンまでに見た土地枚数です。
+
+外部での判定を選ぶ場合だけ `--endpoint URL --model NAME` を指定します。指定先に両方のリスト、カード情報、指標を2回送信し、設定済みなら DRAFT_API_KEY を使います。順番を逆にした2回目の判定を元の向きに変換し、不一致は inconsistent、互角は tie、根拠不足は unknown として区別します。swapped 内の説明ではAとBが逆です。判定はモデルの選好で、勝率ではありません。精度は実績との照合が必要です。
+
+テストは `python3 -m unittest discover -s scripts` で実行できます。

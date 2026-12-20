@@ -19,7 +19,7 @@ SYSTEM = """MTG Arenaの8人ドラフトで、最終的に強い40枚を組め�
 JSONオブジェクトのみを返してください。形式例 {"card_id":123,"reason":"採用理由","plan":"次に優先する役割"}"""
 
 
-def complete(endpoint, model, state):
+def complete(endpoint, model, state, *, system=SYSTEM):
     url = urlsplit(endpoint)
     if not url.hostname or url.username is not None or url.query or url.fragment:
         raise ValueError("Specify a full endpoint without credentials, query or fragment")
@@ -33,7 +33,7 @@ def complete(endpoint, model, state):
     if key := os.getenv("DRAFT_API_KEY"):
         headers["Authorization"] = "Bearer " + key
     payload = {"model": model, "messages": [
-        {"role": "system", "content": SYSTEM},
+        {"role": "system", "content": system},
         {"role": "user", "content": json.dumps(state, ensure_ascii=False)}]}
     conn = transport(url.hostname, url.port, timeout=60)
     try:
