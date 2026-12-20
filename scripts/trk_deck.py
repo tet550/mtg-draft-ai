@@ -34,3 +34,24 @@ if __name__ == '__main__':
             power = (int(power) if power.isdigit() else 0) + TOKEN_POWER.get(name, 0)
             flags = ('L' if 'Legendary' in card['type'] else '') + ('X' if 'X' in card.get('manaCost', '') else '')
             print(name, kind, value, pips or '-', power, flags or '-', sep='\t', file=out)
+
+    # Only unconditional keyword lines on actual creatures. In particular,
+    # station rewards and "gains flying" in rules text are not printed flying.
+    keywords = {'flying':'F', 'reach':'R', 'trample':'T', 'menace':'M',
+                'deathtouch':'D', 'first strike':'S', 'double strike':'X', 'defender':'V'}
+    with (ROOT/'data/trk/combat.tsv').open('w', encoding='utf8', newline='') as out:
+        for name in NAMES:
+            card = details[name]
+            creature = 'Creature' in card['type']
+            flags = ''
+            if creature:
+                flags = 'A' if 'Artifact' in card['type'] else ''
+                for line in card.get('text','').lower().splitlines():
+                    for word in line.split(' (')[0].split(', '):
+                        flags += keywords.get(word, '')
+                if name in ('Storied Veteran', 'Troubling Tribbles'):
+                    flags += 'B'
+                if name == 'Pet Sehlat':
+                    flags += 'P'
+            print(name, card.get('toughness','0') if creature else '-',
+                  TOKEN_POWER.get(name, 0), flags or '-', sep='\t', file=out)

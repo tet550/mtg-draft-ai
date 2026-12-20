@@ -24,9 +24,9 @@ class TempoTest(unittest.TestCase):
     @patch('pathlib.Path.exists', return_value=True)
     @patch('tempo.subprocess.run')
     def test_join(self, run, _exists):
-        run.return_value = CompletedProcess([], 0, stdout=str(list(range(12)))+'\n'+str(list(range(12)))+'\n')
+        run.return_value = CompletedProcess([], 0, stdout=str(list(range(48)))+'\n'+str(list(range(48)))+'\n')
         state = {'scope':'', 'A':{'list':{'Mountain':40}}, 'B':{'list':{'Mountain':39,'Island':1}}}
         attach(state, 42, 100)
-        self.assertEqual(state['A']['tempo']['draw']['power_t3'],8)
+        self.assertEqual(state['A']['tempo']['draw']["power_t3"],26)
         a,b = run.call_args.kwargs['input'].splitlines()
         self.assertEqual(a.split()[:39], b.split()[:39])

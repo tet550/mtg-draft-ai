@@ -85,13 +85,17 @@ def t2_probability(deck, kinds, table):
 
 
 def measure(rows, trials):
-    from tempo import simulate
+    from tempo import simulate, SCENARIOS
     table = [row.split('\t') for row in (ROOT/'data/trk/alsa.tsv').read_text(encoding='utf8').splitlines()]
     alsa = [float(row[1]) for row in table]
     kinds = (ROOT/'data/trk/deck.tsv').read_text(encoding='utf8').splitlines()
     kinds = [line.split('\t') for line in kinds]
-    stats = simulate([r[-1] for r in rows], 42, trials)
+    stats = simulate([r[-1] for r in rows], 42, trials, combat=True)
     for r, result in zip(rows, stats):
+        for side in ('attack', 'defend'):
+            result['play'][side+'_mean'] = sum(result['play'][side+'_'+name] for name in SCENARIOS)/len(SCENARIOS)
+        play = result['play']
+        play['attack_no_evasion'] = round(play['attack_standard']-play['evasion_standard'], 4)
         result['play']['negative_alsa'] = -sum(alsa[i] for i in r[-1] if kinds[i][1] != 'land')/23
         result['play']['t2_body'] = t2_probability(r[-1], kinds, table)
     return stats
@@ -100,6 +104,18 @@ def measure(rows, trials):
 def report(rows, stats):
     pairs = matched(rows)
     print('decks', len(rows), 'games', sum(r[4] for r in rows), 'pairs', len(pairs))
+    for side in ('play', 'draw'):
+        values = [s[side] for s in stats]
+        after = [v['attack_standard'] for v in values]
+        before = [round(v-q['evasion_standard'], 4) for v, q in zip(after, values)]
+        changes = defaultdict(int)
+        for a,b in pairs:
+            old = (before[a] > before[b]) - (before[a] < before[b])
+            new = (after[a] > after[b]) - (after[a] < after[b])
+            changes[old,new] += 1
+        print(side, 'standard hit mean without/with evasion',
+              round(sum(before)/len(rows), 4), round(sum(after)/len(rows), 4),
+              'pair transitions (-1 miss, 0 tie, 1 correct)', dict(changes))
     for key in stats[0]['play']:
         values = [s['play'][key] for s in stats]
         points = sum((values[a] > values[b]) + .5*(values[a] == values[b]) for a,b in pairs)

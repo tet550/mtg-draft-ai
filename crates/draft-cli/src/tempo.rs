@@ -8,6 +8,7 @@ use std::io::{self, BufRead};
 
 #[derive(Clone, Copy, Default)]
 struct Card {
+    id: u16,
     land: Option<usize>,
     mana: u8,
     need: [u8; 2],
@@ -49,6 +50,7 @@ fn compile(ids: &[usize; 40]) -> Result<[Card; 40], String> {
         {
             continue;
         }
+        target.id = id as u16;
         target.mana = f.mv as u8;
         target.power = f.power;
         for (i, &color) in colors.iter().enumerate() {
@@ -121,7 +123,16 @@ fn search(hand: &[Card], mut options: u16, lands: [u8; 2], a: Action, best: &mut
     }
 }
 
+#[cfg(test)]
 fn play(cards: &[Card; 11], draw: usize) -> [u64; 6] {
+    develop(cards, draw, None)
+}
+
+fn develop(
+    cards: &[Card; 11],
+    draw: usize,
+    mut board: Option<&mut crate::combat::Board>,
+) -> [u64; 6] {
     let mut lands = [0u8; 2];
     let mut held = [0u8; 2];
     let mut options = 0u16;
@@ -184,6 +195,14 @@ fn play(cards: &[Card; 11], draw: usize) -> [u64; 6] {
                 &mut best,
             );
         }
+        if let Some(state) = board.as_deref_mut() {
+            let mut used = best.used;
+            while used != 0 {
+                state.add(cards[used.trailing_zeros() as usize].id);
+                used &= used - 1;
+            }
+            state.colors = lands.iter().filter(|&&n| n > 0).count() as u8;
+        }
         legends |= best.legends;
         options &= !best.used;
         spent += best.spent;
@@ -206,9 +225,12 @@ fn play(cards: &[Card; 11], draw: usize) -> [u64; 6] {
     ]
 }
 
-fn simulate(cards: &[Card; 40], seed: u64, trials: u32) -> [f64; 12] {
+fn simulate(cards: &[Card; 40], seed: u64, trials: u32, combat: bool) -> Vec<f64> {
+    use crate::combat::{Board, WIDTH};
+    let mut cache = std::collections::HashMap::new();
+    let width = if combat { 6 + WIDTH } else { 6 };
     let mut rng = Sampler(seed);
-    let mut sums = [0u64; 12];
+    let mut sums = vec![0u64; 2 * width];
     for _ in 0..trials {
         let mut order: [usize; 40] = std::array::from_fn(|i| i);
         let sample = std::array::from_fn(|i| {
@@ -216,15 +238,27 @@ fn simulate(cards: &[Card; 40], seed: u64, trials: u32) -> [f64; 12] {
             cards[order[i]]
         });
         for draw in 0..=1 {
-            for (sum, x) in sums[6 * draw..].iter_mut().zip(play(&sample, draw)) {
+            let mut board = Board::default();
+            let base = develop(&sample, draw, combat.then_some(&mut board));
+            let row = &mut sums[width * draw..width * (draw + 1)];
+            if combat {
+                board.canonicalize();
+                let metrics = cache.entry(board).or_insert_with(|| board.evaluate());
+                for (sum, &x) in row[6..].iter_mut().zip(metrics.iter()) {
+                    *sum += u64::from(x);
+                }
+            }
+            for (sum, x) in row.iter_mut().zip(base) {
                 *sum += x;
             }
         }
     }
-    sums.map(|sum| sum as f64 / trials as f64)
+    sums.into_iter()
+        .map(|sum| sum as f64 / trials as f64)
+        .collect()
 }
 
-pub fn run(seed: u64, trials: u32) -> Result<(), String> {
+pub fn run(seed: u64, trials: u32, combat: bool) -> Result<(), String> {
     for line in io::stdin().lock().lines() {
         let ids: [usize; 40] = line
             .map_err(|e| e.to_string())?
@@ -234,7 +268,7 @@ pub fn run(seed: u64, trials: u32) -> Result<(), String> {
             .map_err(|_| "Invalid ID")?
             .try_into()
             .map_err(|_| "Expected 40 IDs per deck")?;
-        println!("{:?}", simulate(&compile(&ids)?, seed, trials));
+        println!("{:?}", simulate(&compile(&ids)?, seed, trials, combat));
     }
     Ok(())
 }
