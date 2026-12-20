@@ -11,6 +11,7 @@ import sys
 
 import early
 import card_metrics
+import archetypes
 import set_analysis
 import tempo
 import ratings
@@ -214,7 +215,8 @@ def review(state, ask):
                 original=reports[0], swapped=reports[1])
 
 
-def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=False, card_keys=(), min_samples=100, set_prior=False, use_conditional=False):
+def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=False, card_keys=(), min_samples=100, set_prior=False, use_conditional=False,
+                  use_archetypes=False, role_feedback=None):
     classification = strategy.CLASSIFY if diagnostics and 'axes' in state['A'] else strategy.BASIC_CLASSIFY
     decision_prompt = PROMPT + '\n' + strategy.SELECTIVE
     if set_prior:
@@ -257,6 +259,11 @@ def staged_review(state, ask=None, plans=None, reports=None, *, diagnostics=Fals
         delta = round(scores['A']['overall']-scores['B']['overall'], 2)
         scores.update(delta_A_B=delta, higher='A' if delta > 0 else 'B' if delta < 0 else 'tie')
     selected = relative.comparison_input(selected)
+    if use_archetypes or role_feedback:
+        for label in 'AB':
+            selected[label]['archetypes'] = archetypes.evidence(
+                state[label]['list'],deck=True,minimum=min_samples,feedback=role_feedback)
+        use_conditional = True
     if use_conditional:
         from conditional import JUDGE, evidence as conditional_evidence
         decision_prompt += '\n' + JUDGE
@@ -297,6 +304,7 @@ def main():
     parser.add_argument('--model')
     parser.add_argument('--set-prior', action='store_true', help='Include TRK mechanic and combo context')
     parser.add_argument('--conditional',action='store_true',help='Request qualitative LLM interaction adjustments')
+    archetypes.options(parser)
     card_metrics.options(parser)
     args = parser.parse_args()
     if args.reports and (not args.plans or args.endpoint):
@@ -330,7 +338,9 @@ def main():
             raise ValueError("Expected non-null plans and reports")
         result = staged_review(state, ask if args.endpoint else None, plans, reports, diagnostics=args.diagnostics,
                                card_keys=args.card_metrics, min_samples=args.min_samples, set_prior=args.set_prior,
-                               use_conditional=args.conditional)
+                               use_conditional=args.conditional,
+                               use_archetypes=args.archetypes or bool(args.role_feedback),
+                               role_feedback=archetypes.reading(args.role_feedback,args.min_samples))
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, KeyError, IndexError) as err:
         sys.exit(f"Review failed: {err}")

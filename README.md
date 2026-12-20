@@ -374,3 +374,35 @@ python3 scripts/benchmark_conditional.py --games data/raw/game_data_public.TRK.P
 - ピックでは選んだカードの補正を `adjustments` 配列で返します。デッキ比較では戦略分類を終えた後、順序ごとに `adjustments.A` と `adjustments.B` の各配列に記録します。要素は `{"card":"Kobayashi Maru Scenario","direction":"up","reason":"譲渡役を確保済み。敗北誘発前に渡す必要がある"}` の形式です。direction は up、down、hold のいずれか。補正なしは空配列です。以前の比較回答を再生する場合はフラグを外すか、補正を含む回答を用意してください。
 - `--mock` は先頭のカードを選び、補正を生成しません。 `--set-prior` は構成情報、 `--card-metrics base` などは静的な事前値を追加する独立のオプションです。Rustの通常の展開・戦闘シミュレーションは維持します。
 - [TRK-v2の検証記録](data/trk/prior/validation.md) は過去の枚数閾値方式の結果です。旧補正処理は比較再現用の `legacy_conditions.py` に隔離しました。LLM補正の精度は未検証です。
+
+### 色ペア・戦略別の実績をカード評価に反映する
+
+[色ペアと戦略別の実績](data/trk/archetypes.md) ／ [役割別レビュー12件](data/trk/role_feedback.json)
+
+実績を使う明示的なオプションです。データは上記の17Lands TRK PremierDraftCombined 2026-12-08版（CC BY 4.0）を加工しました。TRKの事前評価、固定配点、Rust Botは書き換えません。
+
+1. セット分析の13戦略について、カード本文のタグから供給側（source）と報酬側（payoff）を抽出します。1枚が両方を兼ねることがあります。
+2. PremierDraft のタッチなし、主色2色、40枚の96,073試合を、試合ごとのメインデッキで分類します。完走は要求しません。10色ペアに各13戦略を照合し、該当する戦略をすべて記録します。分類の目安は scripts/archetypes.py の LIMITS です。原則コピー枚数を使い、worlds の供給は土地名、federation は非ボーグの種族の重複を除きます。これらの閾値は集計対象を決めるための仮説です。
+3. 色全体と戦略内の合算勝率、該当する非土地のGIHとIWDを集計します。個別カードの確認時には同じ色で戦略に該当しない試合とも比較します。戦略内の各カード自身も分類に含まれるので、採用による因果効果は推定できません。ランク・技量差、戦略の重複にも注意してください。
+4. カード別の出力をLLMが読み、セット、色、戦略に合わせた補正案をJSON配列で返します。方向は up / down / hold です。レビューを保存し、下記の検証で役割・重複・観測数・理由をチェックします。TRKの例はこの会話で個別に評価したものです。
+5. 保存した案を次のピックやデッキ比較の参考にします。現在の構成を見てLLMが最終的な補正を決めます。個別カードの事前値に数値を機械的に加算する処理はありません。
+
+```sh
+# 集計済みデータから青赤の非生物呪文戦略を調べる。--card は複数指定可
+python3 scripts/archetypes.py --color UR --plan spells --card "Academy Instructor"
+python3 scripts/archetypes.py --validate data/trk/role_feedback.json
+
+# 色・戦略別の実績だけを追加してピック入力を確認
+python3 scripts/pick.py --mock --picks 42 --archetypes --log runs/roles.jsonl
+
+# 既存レビューも参照する。戦略分類後の比較入力を作る
+target/release/draft-cli trk-deck 42 0 | python3 scripts/judge.py --plans examples/trk42-plans.json --role-feedback data/trk/role_feedback.json
+
+# 固定スナップショットから再生成する場合のみ。セット分析タグや分類条件を変更したら再集計する
+python3 scripts/archetypes.py --build data/raw/game_data_public.TRK.PremierDraftCombined.csv.gz --summary > data/trk/archetypes.md
+```
+
+- `--archetypes` は `--conditional` の回答形式も有効にします。`--role-feedback FILE` はさらに事前レビューを渡します。無指定なら色・戦略別の実績表を読みません。モックは入力とログだけを検証します。
+- ピックは全色ペアの実績とパックの役割を提示し、取得済みの非土地を最も多く使える色ペア（同率含む）を詳しく扱います。色未定時のレビューや、cohort=false の戦略は候補です。パックの別候補は取得済みに含めません。完成デッキは基本土地2種類から推定した色で条件を満たす戦略のみ扱います。提示する詳細は色ごとに最大3戦略で、レビューの有無、構成との一致、役割枚数順です。
+- `--min-samples` は既定100です。勝率には試合数、GIHには引いた延べ枚数、IWDには引いた枚数と引かなかった枚数の両方を要求します。不足時は値を伏せます。実行時に閾値を上げた場合、根拠不足となった up / down は適用候補から外します。
+- `data/trk/archetypes.tsv` の card_id は cards.txt の0始まりの行番号です。−1は集団のドラフト数・試合数・勝数、その他はカードの観測数・勝数です。allは色全体です。集団の行とカードの行で未使用の列は0です。
