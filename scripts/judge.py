@@ -8,6 +8,7 @@ import random
 import re
 import sys
 
+import early
 import tempo
 import ratings
 import strategy
@@ -137,8 +138,12 @@ def profile(deck, details, draws, cards):
             if totals['t2_body'] else None)
         return result
 
-    return dict(list=dict(sorted(deck.items())), creatures=creatures, noncreature_spells=noncreatures,
-                curve_0_to_6plus=[curve[i] for i in range(7)], play=rates(0), draw=rates(1))
+    result = dict(list=dict(sorted(deck.items())), creatures=creatures, noncreature_spells=noncreatures,
+                  curve_0_to_6plus=[curve[i] for i in range(7)], play=rates(0), draw=rates(1))
+    if deck.keys() <= early.SPELLS.keys():
+        for side,values in early.probabilities(deck).items():
+            result[side].update({k:round(v, 4) for k,v in values.items()})
+    return result
 
 
 def sample(seed, trials):
@@ -161,7 +166,7 @@ def evidence(a, b, details, seed, trials):
     return dict(format="TRK Premier Draft", trials=trials,
                 scope="先手play・後手draw、無作為7枚、マリガン・初手補正なし。givenのみT2生物が可能な試行が分母、それ以外は全試行。"
                       "T2生物とT3後続は手札から支払い可能な組がある割合。実際のプレイ方針や誘発率ではない。"
-                      "基本土地のみ。対象、戦闘、能力、追加ドロー等は未処理。Xはカーブで0、行動判定から除外。",
+                      "基本土地のみ。対象、戦闘、能力、追加ドロー等は未処理。Xはカーブで0、通常の行動判定から除外。"+early.SCOPE,
                 cards={n: details[n] for n in sorted(set(a) | set(b))},
                 A=profile(a, details, draws, common + sorted((a-b).elements())),
                 B=profile(b, details, draws, common + sorted((b-a).elements())),
@@ -206,15 +211,27 @@ def staged_review(state, ask=None, plans=None, reports=None):
     def classify(label, data):
         return plans[label] if plans is not None else ask(classification, data)
 
-    selected = strategy.prepare(state, classify)
+    selected = strategy.prepare(state, classify, legacy=plans is not None)
     scores = {}
     if 'axes' in state['A']:
         for label in 'AB':
             axes = state[label]['axes']
             weights = selected[label]['strategy']['weights']
             scores[label] = ratings.weighted(axes, weights)
-            scores[label]['balanced'] = ratings.weighted(
-                axes, dict(zip(ratings.GROUPS, ratings.WEIGHTS['balanced'], strict=True)))['overall']
+            scores[label]['balanced'] = round(sum(
+                axes[k]*w for k,w in zip(ratings.GROUPS, ratings.WEIGHTS['balanced'], strict=True) if w
+            ) / 100, 2)
+        # Apply each plan to both decks; no ALSA or unselected individual values are shown.
+        gaps = {}
+        for owner in 'AB':
+            weights = selected[owner]['strategy']['weights']
+            values = {k:ratings.weighted(state[k]['axes'], weights)['overall'] for k in 'AB'}
+            gaps[owner] = round(values['A'] - values['B'], 2)
+        scores['common_delta_A_B'] = gaps
+        scores['common_higher'] = ('A' if min(gaps.values()) > 0 else 'B' if max(gaps.values()) < 0
+                                   else 'tie' if not any(gaps.values()) else 'weight_dependent')
+        for label,other,sign in [('A','B',1),('B','A',-1)]:
+            selected[label]['shared_delta'] = dict(own=sign*gaps[label], other=sign*gaps[other])
         delta = round(scores['A']['overall']-scores['B']['overall'], 2)
         scores.update(delta_A_B=delta, higher='A' if delta > 0 else 'B' if delta < 0 else 'tie')
     if reports is not None:

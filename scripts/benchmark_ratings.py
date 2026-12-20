@@ -51,10 +51,15 @@ def report(rows, raw, scores):
     print('decks',len(rows),'games',sum(r[4] for r in rows))
     print('columns: all, BR, non-BR, ALSA gap <= .15, disjoint 5-6 vs 1-3, within-color quintile win %')
     print('pairs',*[len(s) for s in sets])
+    for key in ('t2_interaction','t3_interaction','t2_response','t2_then_t3_response'):
+        print(key,*[sum(points(raw,key,p) for p in s) for s in sets],
+              rates(rows,[v[key] for v in raw]))
     for key in scores[0]:
         print(key,*[sum(points(scores,key,p) for p in s) for s in sets],
               rates(rows,[s[key] for s in scores]))
     for label,subset in [('all',pairs),('disjoint',extra)]:
+        split = sum(points(scores,'pressure',p) != points(scores,'attrition',p) for p in subset)
+        print(label, 'pressure vs attrition disagreements', split, '/', len(subset))
         shifts = Counter(points(scores,'overall',p)-points(scores,'alsa',p) for p in subset)
         m = shifts[1]+shifts[-1]
         pvalue = min(1, 2*sum(comb(m,k) for k in range(min(shifts[1],shifts[-1])+1))/2**m)

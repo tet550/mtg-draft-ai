@@ -75,7 +75,7 @@ class StrategyTest(unittest.TestCase):
         self.assertEqual(chosen['A'],chosen['B'])
 
     def test_type_weights_are_chosen_blind_and_frozen(self):
-        axes = dict(development=60, attack=80, defense=40, resources=20, interaction=50)
+        axes = dict(development=60, attack=80, defense=40, resources=20, interaction=50, early_response=50)
         calls = []
         for k in 'AB':
             self.state[k]['axes'] = dict(axes)
@@ -91,7 +91,7 @@ class StrategyTest(unittest.TestCase):
                 return dict(plan, type='aggro' if fast else 'control',
                             weights=dict(development=20, attack=40 if fast else 5,
                                          defense=15, resources=5 if fast else 40,
-                                         interaction=20), weight_reason='test roles')
+                                         interaction=10, early_response=10), weight_reason='test roles')
             self.assertNotIn('scores', data)
             self.assertNotIn('alsa', data['A'])
             return self.answer(data, 'B' if len(calls) == 3 else 'A')
@@ -104,10 +104,13 @@ class StrategyTest(unittest.TestCase):
         self.assertEqual(result['scores']['delta_A_B'], 21)
         self.assertEqual(result['scores']['B']['contributions']['resources'], 8)
         self.assertEqual(result['verdict'], 'B')
+        self.assertEqual(result['scores']['common_higher'], 'tie')
+        self.assertEqual(result['scores']['common_delta_A_B'], {'A':0, 'B':0})
 
     def test_reject_malformed_allocations(self):
         side = dict(self.state['A'], axes=dict.fromkeys(strategy.AXES, 50))
-        good = dict.fromkeys(strategy.AXES, 20)
+        good = dict.fromkeys(strategy.AXES, 15)
+        good["defense"] = 25
         for weights in (None, {}, dict(good, alsa=5), dict(good, defense=21),
                         dict(good, attack=0, resources=40), dict(good, attack=41),
                         dict(good, attack=True), dict(good, attack=20.0)):
@@ -115,3 +118,17 @@ class StrategyTest(unittest.TestCase):
                 strategy.select(side, dict(self.plans['A'], weights=weights, weight_reason='why'))
         with self.assertRaises(ValueError):
             strategy.select(side, dict(self.plans['A'], weights=good))
+
+    def test_weight_dependent(self):
+        for k in 'AB':
+            self.state[k]['axes'] = dict.fromkeys(strategy.AXES, 50)
+            self.state[k]['axes']['attack'] = 80 if k == 'A' else 20
+            self.state[k]['axes']['defense'] = 20 if k == 'A' else 80
+            weights = dict(development=15,attack=35 if k=='A' else 5,
+                           defense=5 if k=='A' else 35,resources=15,
+                           interaction=15,early_response=15)
+            self.plans[k].update(weights=weights, weight_reason='test')
+        result = judge.staged_review(self.state, plans=self.plans)
+        self.assertEqual(result['scores']['common_higher'], 'weight_dependent')
+        self.assertEqual(result['scores']['common_delta_A_B'], {'A':18,'B':-18})
+        self.assertEqual(result['swapped']['A']['shared_delta'], {'own':18,'other':-18})

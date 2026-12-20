@@ -19,17 +19,18 @@
       }
     ],
     "risk": {
-      "id": "t2_body",
-      "why": "軽いブロッカーを確保できるか"
+      "id": "t2_response",
+      "why": "2ターン目にブロッカーか妨害で対応できるか"
     },
     "weights": {
       "development": 10,
       "attack": 5,
-      "defense": 25,
-      "resources": 35,
-      "interaction": 25
+      "defense": 15,
+      "resources": 30,
+      "interaction": 20,
+      "early_response": 20
     },
-    "weight_reason": "Spockと宇宙船3枚で手札を補い、妨害と防御で長期戦に持ち込む。"
+    "weight_reason": "Spockと宇宙船3枚で手札を補い、妨害と防御で長期戦に持ち込む。 序盤は妨害と生物で凌げるかを重視する。"
   },
   "B": {
     "type": "青赤スペル・ミッドレンジ",
@@ -54,11 +55,12 @@
       "why": "生物優先で妨害が不足していないか"
     },
     "weights": {
-      "development": 25,
+      "development": 20,
       "attack": 15,
-      "defense": 25,
+      "defense": 20,
       "resources": 15,
-      "interaction": 20
+      "interaction": 15,
+      "early_response": 15
     },
     "weight_reason": "Jockeyを2枚採用。序盤に地上を守り、呪文を続けて攻撃や配備に移る。"
   }

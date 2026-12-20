@@ -6,6 +6,7 @@ import json
 from math import comb
 from statistics import fmean, pstdev
 
+import early
 from tempo import SCENARIOS, IDS
 from trk_cards import ROOT
 
@@ -16,11 +17,12 @@ with (DATA/'roles.tsv').open(encoding='utf8') as f:
     ROLES = {row['name']:tuple(float(row[k]) for k in ('extra','engine','discard','answer','delay'))
              for row in csv.DictReader(f, delimiter='\t')}
 
-# Axis order: development, attack, defense, resources, interaction.
+# Axis order: development, attack, defense, resources, interaction, early_response.
 WEIGHTS = {
-    'balanced': (20, 15, 15, 25, 25),
-    'pressure': (30, 30, 5, 10, 25),
-    'attrition': (10, 5, 25, 35, 25),
+    'balanced': (20, 15, 15, 25, 25, 0),
+    'balanced_early': (15, 15, 15, 25, 20, 10),
+    'pressure': (30, 30, 5, 10, 25, 0),
+    'attrition': (10, 5, 25, 35, 25, 0),
 }
 GROUPS = {
     'development': ('mana_spent','multi_spell','power_t3'),
@@ -28,6 +30,7 @@ GROUPS = {
     'defense': ('defend_mean',),
     'resources': ('resource_units',),
     'interaction': ('interaction_units',),
+    'early_response': ('early_index',),
 }
 
 
@@ -50,6 +53,9 @@ ARTIFACTS = frozenset((DATA/'artifacts.txt').read_text(encoding='utf8').splitlin
 
 def features(deck, simulation):
     v = roles(deck)
+    rates = early.probabilities(deck)
+    v.update({key:fmean(side[key] for side in rates.values()) for key in early.LABELS})
+    v['early_index'] = (v['t2_response'] + v['t2_then_t3_response']) / 2
     nonlands = [n for n in deck.elements() if n not in LAND]
     v['quality'] = -fmean(ALSA[n] for n in nonlands)
     v['resource_units'] = v['extra']+v['engine']+v['discard']
@@ -83,18 +89,21 @@ def evaluate(deck, simulation):
     return {k:round(v,2) for k,v in score(values,ref).items()}
 
 
-def check_weights(weights):
-    if not isinstance(weights, dict) or set(weights) != set(GROUPS):
-        raise ValueError('Expected weights for all five axes, without ALSA')
+def check_weights(weights, *, legacy=False):
+    allowed = [set(GROUPS)]
+    if legacy:
+        allowed.append(set(GROUPS)-{'early_response'})
+    if not isinstance(weights, dict) or set(weights) not in allowed:
+        raise ValueError('Expected six axes including early_response')
     if any(type(w) is not int or not 5 <= w <= 40 for w in weights.values()):
         raise ValueError('Each axis weight must be an integer from 5 to 40')
     if sum(weights.values()) != 100:
         raise ValueError('Axis weights must sum to 100')
-    return {key: weights[key] for key in GROUPS}
+    return {key: weights[key] for key in GROUPS if key in weights}
 
 
 def weighted(axes, weights):
-    weights = check_weights(weights)
+    weights = check_weights(weights, legacy=True)
     parts = {k: axes[k] * w / 100 for k, w in weights.items()}
     return dict(overall=round(sum(parts.values()), 2),
                 contributions={k: round(v, 4) for k, v in parts.items()})
@@ -138,9 +147,10 @@ def main():
                 plan = complete(args.endpoint, args.model, data, system=strategy.CLASSIFY)
         stats = simulate([sorted(IDS[n] for n in deck.elements())],42,10000,combat=True)[0]
         result = evaluate(deck, stats)
+        result['early_rates'] = early.probabilities(deck)
         if args.plan or args.endpoint:
             side.update(tempo=stats, axes={k: result[k] for k in GROUPS})
-            selected = strategy.select(side, plan)
+            selected = strategy.select(side, plan, legacy=bool(args.plan))
             result['fixed_overall'] = result.pop('overall')
             result.update(strategy=selected['strategy'], **weighted(side['axes'], plan['weights']))
         print(json.dumps(result, ensure_ascii=False, indent=2))
