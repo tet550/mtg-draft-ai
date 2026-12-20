@@ -1,0 +1,44 @@
+color	plan	name	pressure	balanced	attrition	reason
+BG	all	Hologram Stalker	2.0	4.0	4.5	6マナでも回収と墓地離脱による3/3生成を同時に狙える。
+BG	all	Vash, Freelance Archaeologist	2.0	4.0	4.5	墓地利用が多い色で、諜報からの継続ドローを重視。
+BG	graveyard	Vash, Freelance Archaeologist	3.0	4.5	4.5	離脱手段があれば中速でも手札が続く。各ターン一度の制限がある。
+BR	all	D-7 Battle Cruiser	4.5	4.0	2.5	一時的な2/1を攻撃と生け贄の両方に使える。配備要員は必要。
+BR	all	Dahar Master	3.0	2.5	2.0	2点のために盤面を失う。4マナ域で交換が不利になりやすい。
+BR	sacrifice	Dahar Master	3.5	3.5	3.0	生け贄戦略でも登場時に余剰の種が必要。使い捨ての攻撃要員とタイミングが合わない。
+BR	all	General Chang, Cold Warrior	3.0	3.0	2.0	一時トークンをクリンゴンの恒久強化に変えられる。
+BR	all	Rogue Artificial Intelligence	1.5	3.0	4.0	基本土地サイクリングで事故を防いでも序盤の攻撃が遅れる。
+BR	all	Savvy Profiteer	2.5	3.0	4.0	序盤の攻撃とマナ供給が競合し、宝物生成にも余裕が要る。
+BR	all	Stray from History	1.5	3.0	3.5	墓地回収に3マナを使うと攻撃を継続しにくい。手札破壊も盤面を増やさない。
+BR	all	Tal Shiar Operative	3.5	3.0	3.0	地上が止まると攻撃誘発を使い続けにくい。
+BR	all	Worf, Honor-Bound Warrior	4.5	3.5	3.0	アーティファクトや生物をタップする強化と他の攻撃が競合する。
+RG	all	Academy Instructor	1.5	2.0	3.0	生物展開や追加の土地を優先すると非生物呪文を後に残しにくい。
+RG	all	Final Frontier	0.5	2.0	3.0	追加上陸のために3マナを使い、盤面を空ける損失が大きい。
+RG	all	Will Riker, First in the Field	4.0	3.5	2.5	戦闘開始時の追加上陸をそのターンの打点に変えられる。
+RG	all	The Naked Time	3.0	2.0	1.5	山の加速後に生物を展開できないと土地を失う負担が残る。
+RG	landfall	The Naked Time	3.5	2.5	1.5	上陸を増やせても第II章に生物が必要。第III章で土地が減り後続を制約する。
+UB	all	Consider the Prime Directive	2.5	4.0	4.5	打ち消しが合わない場合にもタップとドローを選べ、選択誘発を支える。
+UB	all	D'Ghor Bloodletter	2.5	4.0	4.0	小型一掃と生け贄の使い分けが選択誘発も兼ねる。
+UB	all	Fugitive Listener	2.5	4.0	4.5	手札を削りながら相打ち要員を残せる。
+UB	all	Interstellar Effigy	4.0	4.0	4.0	バウンスで時間を確保しながら4点のクロックを置ける。
+UB	all	Jett Reno, Problem Solver	2.0	3.0	3.5	選択で成長し、タップ時の諜報が後半は補充に変わる。
+UB	all	Make It So	2.0	4.0	4.5	2枚補充にブロッカー確保やアンタップを組み合わせられる。
+UB	all	Stray from History	2.0	4.0	4.5	回収と手札破壊を選択でき、消耗戦の手札差と選択誘発を両立する。
+UB	all	Tal Shiar Operative	4.0	4.0	3.5	攻撃時の選択で諜報や接死に加えジレンマの誘発を作れる。
+UB	dilemma	Elim Garak, Simple Tailor	4.5	4.5	4.5	長期戦でも選択のたびにライフ差を作り、回復で逆転を狙える。
+UB	dilemma	Melkotian Adjudicator	4.0	4.5	4.0	選択で育つ飛行警戒は攻撃を続けながら守れる。
+UG	all	The Traveler	3.5	4.0	4.0	異なる土地名が増えると打点を確保でき、到達と警戒で守りも担う。
+UR	spells	Academy Instructor	3.0	4.5	4.0	非生物呪文を連打できると横展開と本体の強化が同時に進む。
+UR	spells	Anthropological Mission	1.5	2.5	3.0	3回目まで手札が増えず、設置ターンの盤面の遅れも重い。
+WB	all	Antagonist Incorporator	4.0	3.5	2.5	軽いアーティファクト生物が通ると数を増やしやすい。
+WB	borg	Antagonist Incorporator	4.0	4.5	4.0	戦闘ダメージ後の追加マナを確保できると継続的に展開できる。
+WB	borg	Collation Trimatrix	2.0	4.0	4.5	3体を揃えられると膠着を手札に変えられる。攻撃との競合は残る。
+WB	all	Primary Unimatrix Adjunct	3.0	3.5	2.5	白黒のアーティファクト生物が複数並ぶ場合の即効性を重視。
+WB	borg	Primary Unimatrix Adjunct	5.0	4.5	3.5	既に攻撃できる複数の生物へ二段攻撃を与え、ブロックの選択を難しくする。
+WB	all	Stray from History	1.5	3.0	4.0	攻撃や横展開に使えない3マナが重い。回収先も必要。
+WG	all	Dr. McCoy, Surly Surgeon	4.0	3.5	3.5	保護には既存の強化先が必要で、単体では4マナ2/2に留まる。
+WR	all	Set Phasers to . . .	3.5	2.5	2.5	攻撃時にブロッカーを一時的に寝かせても恒久的な除去にはならない。
+WR	all	The Naked Time	3.0	2.0	1.5	第II章の強化と速攻を活かせない場合のテンポ損を重視。
+WU	all	Set Phasers to . . .	4.0	3.5	3.0	攻撃生物への3点と時間稼ぎを選べ、配備の隙を埋められる。
+WU	all	Rutherford, Upgraded Ensign	2.0	3.0	3.5	宇宙船を含めアーティファクトが多い構成で後続を確保できる。
+WU	station	Hemmer, Fixing What Is Broken	4.0	4.5	4.5	配備のたびに手札交換を狙え、自ターンの宇宙船も守れる。
+WU	station	Suurok-Class Science Vessel	3.5	4.5	4.5	カードを補いつつ配備後の飛行打点を用意できる。

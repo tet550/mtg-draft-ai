@@ -16,7 +16,13 @@ DECIDE = """各デッキの主戦略への合致とcard_valuesを検討する。
 返答に "assessments":{"A":{"fit":"...","card_values":"..."},"B":{"fit":"...","card_values":"..."}} を追加する。"""
 
 
+def review_option(parser):
+    parser.add_argument('--prior-values',action='store_true',
+                        help='Disable color-specific 17Lands revisions of type values')
+
+
 def options(parser):
+    review_option(parser)
     parser.add_argument('--min-mana', type=float, default=6.5, help='Minimum mean T1–4 spend')
     parser.add_argument('--no-tempo', action='store_true', help='Explicitly skip curve screening')
 
@@ -54,12 +60,15 @@ def fits(pool, focus=None):
     return result
 
 
-def profile(deck):
-    return dict(list=dict(deck), fit=fits(deck), type_values=type_values.matrix(deck))
+def profile(deck, *, reviewed=True):
+    pairs = ar.candidates(deck,True) if reviewed else []
+    color = pairs[0] if pairs else None
+    return dict(list=dict(deck), fit=fits(deck), review_color=color,
+                type_values=type_values.matrix(deck,color))
 
 
 def request(side, details):
-    return dict(guide=GUIDE, deck={k:v for k,v in side.items() if k!="type_values"}, plans={k:v[0] for k,v in ar.PLANS.items()},
+    return dict(guide=GUIDE, deck={k:v for k,v in side.items() if k not in ('type_values','review_color')}, plans={k:v[0] for k,v in ar.PLANS.items()},
                 cards={n:details[n] for n in side['list']})
 
 
@@ -82,15 +91,22 @@ def select(side, plan):
                for role in ('source','payoff')} if key else {}
     return dict({k:v for k,v in side.items() if k!='type_values'},
                 strategy=strategy, posture=posture, support_cards=support,
-                card_values=type_values.selected(side['list'],posture,key))
+                card_values=type_values.selected(side['list'],posture,key,side.get('review_color')))
 
 
-def pick(pool, pack):
+def pick(pool, pack, *, reviewed=True):
     table = ar.cards()
     result = dict(guide=GUIDE+' 取得済みの色に合う全候補。23枚超ではカット前の上限。'
                   'packは未取得。現在の進路に応じてpack_valuesの列を選び、同じタイプで候補を比較する。',
                   pack_values=type_values.matrix(pack), pool_values=type_values.matrix(pool),
                   pairs={})
+    if reviewed:
+        from type_review import load
+        result['guide'] += (' color_reviewsは検討中の色と戦略に一致する行だけを置換する。'
+                            '戦略専用行がある場合はallを重ねない。色未定なら各進路を分けて検討する。')
+        names = set(pool)|set(pack)
+        result['color_reviews'] = [dict(color=c,plan=k,card=n,**row)
+                                   for (c,k,n),row in load().items() if n in names]
     for pair in ar.candidates(pool,False):
         def eligible(n):
             return table[n]['kind']=='land' or ar.eligible_card(table[n],set(pair))

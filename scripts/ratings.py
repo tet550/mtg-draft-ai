@@ -137,7 +137,7 @@ def main():
                 fit.gate({'deck':deck},args.seed,args.trials,args.min_mana))
         result = dict(curve_gate=gate)
         if gate['status']!='rebuild':
-            side = fit.profile(deck)
+            side = fit.profile(deck,reviewed=not args.prior_values)
             if args.endpoint or args.request:
                 data = fit.request(side,json.loads(CACHE.read_text(encoding='utf8')))
             if args.request:

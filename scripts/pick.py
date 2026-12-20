@@ -94,7 +94,8 @@ def run(args):
             pack = json.loads(proc.stdout.readline())
             state = observation(step, pack, pool, plan, details)
             if details:
-                state['structure'] = fit.pick({NAMES[i]:n for i,n in pool.items()},[NAMES[i] for i in pack])
+                state['structure'] = fit.pick({NAMES[i]:n for i,n in pool.items()},
+                                              [NAMES[i] for i in pack],reviewed=not args.prior_values)
             if use_adjustments:
                 from conditional import PICK, evidence, validate as check_adjustments
                 state['conditional'] = evidence({NAMES[i]:n for i,n in pool.items()},[NAMES[i] for i in pack])
@@ -154,6 +155,7 @@ if __name__ == "__main__":
     parser.add_argument("--log", type=Path)
     parser.add_argument('--set-prior', action='store_true', help='Include TRK mechanic and combo context')
     parser.add_argument('--conditional',action='store_true',help='Request qualitative LLM interaction adjustments')
+    fit.review_option(parser)
     archetypes.options(parser)
     card_metrics.options(parser)
     args = parser.parse_args()

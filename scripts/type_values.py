@@ -1,4 +1,4 @@
-"""Individually assigned TRK priors. No role weights or game statistics."""
+"""TRK priors with optional color-specific 17Lands reviews."""
 import csv
 from card_value import DATA, KINDS
 from trk_mechanics import PLANS
@@ -9,6 +9,7 @@ GUIDE = ('pressureは速攻、balancedは中速、attritionは消耗戦。個別
          '0は通常採用困難、2は穴埋め、3は標準、4は優先、5は最上位。'
          '戦略別の値はその戦略が機能する前提の置換値。未評価の組はそのタイプの基準行allを使う。'
          '戦略が機能しない場合は基準行も参照。最大値選択や合算、個別指標との二重加点はしない。'
+         'reviewは17Landsの観測を参考にした置換値。選択済みのvalueに再加点しない。'
          '実際の構成と本文から補正理由を説明する。')
 
 
@@ -32,16 +33,27 @@ def load(path=PATH):
 TABLE = load()
 
 
-def matrix(names):
-    return {n:TABLE[n] for n in names if KINDS[n]!='land'}
+def matrix(names, color=None):
+    result = {n:TABLE[n] for n in names if KINDS[n]!='land'}
+    if color:
+        from type_review import load
+        for (c,k,n),review in load().items():
+            if c==color and n in result:
+                prior = TABLE[n][k]
+                result[n] = dict(result[n])
+                result[n][k] = dict(review,prior={p:prior[p] for p in POSTURES},color=c)
+    return result
 
 
-def selected(deck, posture, key):
+def selected(deck, posture, key, color=None):
     result = {}
-    for n,rows in matrix(deck).items():
+    for n,rows in matrix(deck,color).items():
         source = key if key in rows else 'all'
         row = rows[source]
         result[n] = dict(copies=deck[n],value=row[posture],source=source)
         if source!='all':
-            result[n].update(baseline=rows['all'][posture],reason=row['reason'])
+            result[n].update(baseline=rows['all'][posture],reason=TABLE[n][source]['reason'])
+        if 'prior' in row:
+            result[n].update(prior=row['prior'][posture],
+                             review={k:v for k,v in row.items() if k not in (*POSTURES,'prior')})
     return result

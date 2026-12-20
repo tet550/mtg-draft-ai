@@ -29,7 +29,7 @@ def main():
     report('rebuild',rejected)
     report('pass',passed)
     # Predeclare the UR reference. No retrospective best-plan selection.
-    ur = {i:fit.profile(decks[i]) for i in passed if set(rows[i][0])==set('UR')}
+    ur = {i:fit.profile(decks[i],reviewed=False) for i in passed if set(rows[i][0])==set('UR')}
     full = {i for i,d in ur.items() if d['fit']['spells']['pct']==100}
     report('spells_full',full)
     report('spells_short',ur.keys()-full)

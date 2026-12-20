@@ -350,7 +350,8 @@ def main():
             return
         state = dict(format='TRK Premier Draft', scope=fit.GUIDE,
                      cards={n:details[n] for n in sorted(set(a)|set(b))},
-                     A=fit.profile(a), B=fit.profile(b), only_A=dict(a-b), only_B=dict(b-a))
+                     A=fit.profile(a,reviewed=not args.prior_values),
+                     B=fit.profile(b,reviewed=not args.prior_values), only_A=dict(a-b), only_B=dict(b-a))
 
         def ask(system, data):
             return complete(args.endpoint, args.model, data, system=system)
