@@ -105,6 +105,7 @@ pub enum Scoring {
     Original,
     Common,
     Shrunk,
+    Residual,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -143,12 +144,63 @@ static RELATIVE: LazyLock<Relative> = LazyLock::new(|| {
     Relative { common, groups }
 });
 
-fn rank(id: CardId, pair: usize, plan: usize) -> (u8, i32, CardId) {
-    (
-        10 - MODEL.cards[id as usize].grade[plan][pair],
-        CARDS[id as usize].alsa,
-        id,
-    )
+const TRK_CARD_COUNT: usize = 341;
+
+struct Residual {
+    // Pair-major, then plan. Last plan is the unclassified fallback.
+    groups: Vec<[f64; 2]>,
+    // Raw plan grades, four prior adjustments, four fitted corrections.
+    cards: Vec<[f64; P + 1 + 8]>,
+}
+
+static RESIDUAL: LazyLock<Residual> = LazyLock::new(|| {
+    fn parse<const N: usize>(line: &str) -> [f64; N] {
+        let mut iter = line.split_whitespace();
+        let row = std::array::from_fn(|_| iter.next().unwrap().parse::<f64>().unwrap());
+        assert!(iter.next().is_none() && row.iter().all(|x| x.is_finite()));
+        row
+    }
+    let mut lines = include_str!("../../../data/trk/pick_residual.txt").lines();
+    let groups = lines
+        .by_ref()
+        .take(PAIRS.len() * (P + 1))
+        .map(parse)
+        .collect();
+    let cards: Vec<_> = lines.map(parse).collect();
+    assert_eq!(cards.len(), CARDS.len());
+    assert_eq!(cards.len(), TRK_CARD_COUNT);
+    Residual { groups, cards }
+});
+
+impl Residual {
+    fn value(&self, list: &[CardId], pair: usize, plan: usize) -> f64 {
+        let [base, scale] = self.groups[pair * (P + 1) + plan];
+        let mut counts = [0u8; TRK_CARD_COUNT];
+        let mut grades = 0.;
+        let mut delta = 0.;
+        for &id in list {
+            let card = &self.cards[id as usize];
+            let count = &mut counts[id as usize];
+            let slot = usize::from((*count).min(3));
+            *count += 1;
+            grades += card[plan] + card[P + 1 + slot];
+            delta += card[P + 5 + slot];
+        }
+        // Keep the same 23-slot denominator for incomplete projections.
+        (base + scale * grades / 23. + delta).clamp(0., 1.)
+    }
+}
+
+fn rank(method: Scoring, id: CardId, pair: usize, plan: usize) -> (i32, i32, CardId) {
+    let value = if method == Scoring::Residual {
+        let model = &*RESIDUAL;
+        let c = &model.cards[id as usize];
+        let scale = model.groups[pair * (P + 1) + plan][1];
+        ((scale * c[plan] / 23. + c[P + 5]) * 1e7).round() as i32
+    } else {
+        i32::from(MODEL.cards[id as usize].grade[plan][pair])
+    };
+    (-value, CARDS[id as usize].alsa, id)
 }
 
 fn score(method: Scoring, list: &[CardId], pair: usize) -> (f64, usize) {
@@ -183,6 +235,9 @@ fn score(method: Scoring, list: &[CardId], pair: usize) -> (f64, usize) {
             }
         }
     }
+    if method == Scoring::Residual {
+        return (RESIDUAL.value(list, pair, plan), plan);
+    }
     // Missing spells occupy zero-value slots; never emit an incomplete deck.
     let sum: u32 = list
         .iter()
@@ -208,7 +263,7 @@ fn score(method: Scoring, list: &[CardId], pair: usize) -> (f64, usize) {
 // Each continuation is an independent pod, never a clone of the active pod.
 // Replay identical openings for each pair, removing picks before packs wheel.
 type Future = [[Option<CardId>; 42]; 10];
-fn future(seed: u64) -> Future {
+fn future(method: Scoring, seed: u64) -> Future {
     let mut result = [[None; 42]; 10];
     for (p, &pair) in PAIRS.iter().enumerate() {
         let mut draft = Draft::new(Sampler(seed).pod());
@@ -217,7 +272,7 @@ fn future(seed: u64) -> Future {
             let pack = draft.pack(0).unwrap();
             let index = (0..pack.len())
                 .filter(|&i| deck::eligible(pack[i], pair))
-                .min_by_key(|&i| rank(pack[i], p, P));
+                .min_by_key(|&i| rank(method, pack[i], p, P));
             *slot = index.map(|i| pack[i]);
             bots.advance(&mut draft, index);
         }
@@ -241,7 +296,7 @@ fn choose(
                 .filter(|&id| deck::eligible(id, pair))
                 .chain(sample[p][pool.len() + 1..].iter().flatten().copied())
                 .collect();
-            list.sort_unstable_by_key(|&id| rank(id, p, P));
+            list.sort_unstable_by_key(|&id| rank(method, id, p, P));
             list.truncate(23);
             let base = score(method, &list, p).0;
             for (i, &id) in pack.iter().enumerate() {
@@ -295,7 +350,7 @@ fn build(method: Scoring, pool: &[CardId; 42]) -> Option<ResultDeck> {
         if list.len() < 23 {
             continue;
         }
-        list.sort_unstable_by_key(|&id| rank(id, p, P));
+        list.sort_unstable_by_key(|&id| rank(method, id, p, P));
         // Improve the actual scoring objective, including changes of main plan.
         let mut value = score(method, &list[..23], p).0;
         loop {
@@ -377,10 +432,10 @@ fn draft(method: Scoring, seed: u64, samples: &[Future], verbose: bool) -> [Card
     pool
 }
 
-fn continuations(seed: u64, count: usize) -> Vec<Future> {
+fn continuations(method: Scoring, seed: u64, count: usize) -> Vec<Future> {
     let mut rng = Sampler(seed ^ 0x2934971c807ab54e);
     (0..count)
-        .map(|_| future(rng.index(usize::MAX) as u64))
+        .map(|_| future(method, rng.index(usize::MAX) as u64))
         .collect()
 }
 
@@ -410,7 +465,7 @@ pub fn recommend(
     compare: bool,
     input: impl std::io::BufRead,
 ) -> Result<(), String> {
-    let samples = continuations(seed, count);
+    let samples = continuations(method, seed, count);
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
         let (i, values) = choose(method, &pack, &pool, &samples);
@@ -446,7 +501,7 @@ pub fn run(method: Scoring, seed: u64, pods: u32, samples: usize, bench: bool) {
     let mut alsa = [0.; 2];
     for i in 0..pods {
         let s = seed.wrapping_add(i as u64);
-        let futures = continuations(s, samples);
+        let futures = continuations(method, s, samples);
         let opt = build(method, &draft(method, s, &futures, !bench));
         if !bench {
             if let Some(r) = opt {
@@ -540,6 +595,31 @@ mod tests {
     }
 
     #[test]
+    fn residual_matches_python_and_is_order_invariant() {
+        let mut deck = [
+            18, 19, 20, 20, 43, 54, 102, 130, 130, 156, 162, 208, 240, 240, 252, 252, 264, 276,
+            290, 298, 302, 310, 334,
+        ];
+        for _ in 0..2 {
+            let (v, plan) = score(Scoring::Residual, &deck, 7);
+            assert_eq!(MODEL.plans[plan].name, "sacrifice");
+            assert!((v - 0.6040812710611537).abs() < 1e-9);
+            deck.reverse();
+        }
+    }
+
+    #[test]
+    fn residual_reuses_last_slot() {
+        let m = &*RESIDUAL;
+        // Use a filled pool so the lower probability clamp is inactive.
+        let mut deck = [209; 23];
+        deck[17..].fill(162);
+        let v = |n: usize| m.value(&deck[..17 + n], 7, P);
+        assert!((v(2) - v(1) - (v(1) - v(0))).abs() > 1e-5);
+        assert!((v(6) - v(5) - (v(4) - v(3))).abs() < 1e-10);
+    }
+
+    #[test]
     fn validate_observation() {
         assert!(observation("| 0 1 2 3 4 5 6 7 8 9 10 11 12 13").is_ok());
         assert!(observation("0 | 1").is_err());
@@ -571,7 +651,7 @@ mod tests {
 
     #[test]
     fn same_seed_and_legal_build() {
-        let samples = continuations(42, 8);
+        let samples = continuations(Scoring::Original, 42, 8);
         let pool = draft(Scoring::Original, 42, &samples, false);
         assert_eq!(pool, draft(Scoring::Original, 42, &samples, false));
         let d = build(Scoring::Original, &pool).unwrap();

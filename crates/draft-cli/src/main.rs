@@ -32,6 +32,10 @@ fn main() {
         let mode = args.next().unwrap();
         let bench = mode == "trk-max-eval";
         let method = match args.peek().map(String::as_str) {
+            Some("--residual") => {
+                args.next();
+                maximize::Scoring::Residual
+            }
             Some("--shrink") => {
                 args.next();
                 maximize::Scoring::Shrunk
@@ -220,7 +224,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk-wheel | draft-cli trk-compare-pick <seed> [samples] | draft-cli trk-max-pick [--common|--shrink] <seed> [samples] | draft-cli trk-max [--common|--shrink] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+        "Usage: draft-cli trk-wheel | draft-cli trk-compare-pick <seed> [samples] | draft-cli trk-max-pick [--common|--shrink|--residual] <seed> [samples] | draft-cli trk-max [--common|--shrink|--residual] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink|--residual] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
     );
     std::process::exit(2);
 }

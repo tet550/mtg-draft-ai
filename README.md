@@ -437,3 +437,13 @@ python3 scripts/benchmark_picks.py data/raw/trk.csv.gz
 ```
 
 単発比較は `trk-compare-pick <seed> [samples]` に `trk-max-pick` と同じ入力を渡します。各行のJSONは提示順の抽選重み（alsa、color）、従来方式と縮小方式の推奨ID（original、shrink）、縮小方式の候補別予測値（values）を返します。
+
+### カード別・枚数別の残差補正
+
+`trk-max`、`trk-max-pick`、`trk-max-eval` に `--residual` を指定できます。既定と `--shrink` は従来通りです。[予測精度、ピックの偏り、係数の読み方](data/trk/residual_benchmark.md) を参照してください。係数は同梱しているため、通常の実行に再推定は不要です。
+
+```sh
+cargo run --release --locked -p draft-cli -- trk-max-eval --residual 0 1000 8
+# 係数の更新時のみ。Python 3.11+ と NumPy、TRKカードキャッシュを使用
+python3 scripts/fit_residual.py data/raw/game_data_public.TRK.PremierDraftCombined.csv.gz data/raw/game_data_public.TRK.TradDraft.csv.gz
+```
