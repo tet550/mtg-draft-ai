@@ -447,3 +447,17 @@ cargo run --release --locked -p draft-cli -- trk-max-eval --residual 0 1000 8
 # 係数の更新時のみ。Python 3.11+ と NumPy、TRKカードキャッシュを使用
 python3 scripts/fit_residual.py data/raw/game_data_public.TRK.PremierDraftCombined.csv.gz data/raw/game_data_public.TRK.TradDraft.csv.gz
 ```
+
+### 色ペア別の確率校正
+
+`trk-max`、`trk-max-pick`、`trk-max-eval` で `--calibrated`（全適用）または `--calibrated-half`（校正前後の平均）を選べます。両方とも `--residual` のカード係数を使用します。オプションは一つだけ指定します。既定の動作は維持しています。[勝率帯ごとの検証と1,000卓の結果](data/trk/calibration_benchmark.md)
+
+```sh
+cargo build --release --locked
+target/release/draft-cli trk-max-eval --calibrated-half 0 1000 8
+target/release/draft-cli trk-max-eval --calibrated 0 1000 8
+# 残差モデル更新後のテーブル再生成。--nested を外すと追加の交差検証を省略
+python3 scripts/calibrate_pick.py data/raw/game_data_public.TRK.PremierDraftCombined.csv.gz data/raw/game_data_public.TRK.TradDraft.csv.gz --nested
+```
+
+テーブルはビルドに埋め込まれます。再生成後にビルドしてください。

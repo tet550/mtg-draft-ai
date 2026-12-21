@@ -106,6 +106,8 @@ pub enum Scoring {
     Common,
     Shrunk,
     Residual,
+    Calibrated,
+    Half,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -191,8 +193,45 @@ impl Residual {
     }
 }
 
+type Curve = Vec<(f64, f64)>;
+
+static CALIBRATION: LazyLock<[Curve; 10]> = LazyLock::new(|| {
+    let mut curves: [Curve; 10] = std::array::from_fn(|_| Vec::new());
+    for line in include_str!("../../../data/trk/pick_calibration.txt").lines() {
+        let mut fields = line.split_whitespace();
+        let key = fields.next().unwrap();
+        let pair = MODEL.pairs.iter().position(|name| *name == key).unwrap();
+        let x: f64 = fields.next().unwrap().parse().unwrap();
+        let y: f64 = fields.next().unwrap().parse().unwrap();
+        assert!(fields.next().is_none() && x.is_finite() && y.is_finite());
+        let curve = &mut curves[pair];
+        assert!(curve.last().is_none_or(|&(a, b)| a < x && b < y));
+        curve.push((x, y));
+    }
+    assert!(curves.iter().all(|curve| curve.len() >= 2));
+    curves
+});
+
+// Match scripts/calibrate_pick.py. The upper tail retains a positive
+// slope so an upgrade still matters after crossing the last knot.
+fn calibrate(pair: usize, score: f64) -> f64 {
+    let curve = &CALIBRATION[pair];
+    let i = curve.partition_point(|&(x, _)| x < score);
+    let result = if i == 0 {
+        curve[0].1 + (score - curve[0].0)
+    } else {
+        let (a, b) = curve[i - 1];
+        let slope = curve.get(i).map_or(0.25, |&(x, y)| (y - b) / (x - a));
+        b + slope * (score - a)
+    };
+    result.clamp(0., 1.)
+}
+
 fn rank(method: Scoring, id: CardId, pair: usize, plan: usize) -> (i32, i32, CardId) {
-    let value = if method == Scoring::Residual {
+    let value = if matches!(
+        method,
+        Scoring::Residual | Scoring::Calibrated | Scoring::Half
+    ) {
         let model = &*RESIDUAL;
         let c = &model.cards[id as usize];
         let scale = model.groups[pair * (P + 1) + plan][1];
@@ -235,8 +274,17 @@ fn score(method: Scoring, list: &[CardId], pair: usize) -> (f64, usize) {
             }
         }
     }
-    if method == Scoring::Residual {
-        return (RESIDUAL.value(list, pair, plan), plan);
+    if matches!(
+        method,
+        Scoring::Residual | Scoring::Calibrated | Scoring::Half
+    ) {
+        let raw = RESIDUAL.value(list, pair, plan);
+        let value = match method {
+            Scoring::Calibrated => calibrate(pair, raw),
+            Scoring::Half => (raw + calibrate(pair, raw)) * 0.5,
+            _ => raw,
+        };
+        return (value, plan);
     }
     // Missing spells occupy zero-value slots; never emit an incomplete deck.
     let sum: u32 = list
@@ -605,6 +653,28 @@ mod tests {
             assert_eq!(MODEL.plans[plan].name, "sacrifice");
             assert!((v - 0.6040812710611537).abs() < 1e-9);
             deck.reverse();
+        }
+    }
+
+    #[test]
+    fn calibrated_matches_python_and_preserves_rank() {
+        assert!((calibrate(6, 0.70) - 0.6420954147228342).abs() < 1e-12);
+        assert!((calibrate(7, 0.65) - 0.6431581180474687).abs() < 1e-12);
+        for pair in 0..PAIRS.len() {
+            for i in 0..1000 {
+                let x = i as f64 / 1000.;
+                assert!(calibrate(pair, x) <= calibrate(pair, x + 0.001));
+            }
+            let spells = [209; 23];
+            let (p, plan) = score(Scoring::Residual, &spells, pair);
+            assert_eq!(
+                score(Scoring::Half, &spells, pair),
+                ((p + calibrate(pair, p)) * 0.5, plan)
+            );
+            assert_eq!(
+                score(Scoring::Calibrated, &spells, pair),
+                (calibrate(pair, p), plan)
+            );
         }
     }
 
