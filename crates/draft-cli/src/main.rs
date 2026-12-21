@@ -60,6 +60,10 @@ fn main() {
         let mode = args.next().unwrap();
         let bench = mode == "trk-max-eval" || mode == "trk-open-eval";
         let method = match args.peek().map(String::as_str) {
+            Some("--lookahead") => {
+                args.next();
+                maximize::Scoring::Lookahead
+            }
             Some("--open") => {
                 args.next();
                 maximize::Scoring::Open
@@ -109,10 +113,18 @@ fn main() {
             usage()
         }
         if mode == "trk-open-eval" {
-            if method != maximize::Scoring::Original {
+            if !matches!(
+                method,
+                maximize::Scoring::Original | maximize::Scoring::Lookahead
+            ) {
                 usage()
             }
-            return maximize::compare_open(seed, pods, samples);
+            return maximize::compare_open(
+                seed,
+                pods,
+                samples,
+                method == maximize::Scoring::Lookahead,
+            );
         }
         if mode == "trk-compare-pick" && method != maximize::Scoring::Original {
             usage()
@@ -270,7 +282,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk-open-eval <seed> <pods> [samples] | draft-cli trk-audit [--swaps] <seed> <pods> [samples] | draft-cli trk-wheel | draft-cli trk-compare-pick <seed> [samples] | draft-cli trk-max-pick [--common|--shrink|--residual|--calibrated|--calibrated-half|--open] <seed> [samples] | draft-cli trk-max [--common|--shrink|--residual|--calibrated|--calibrated-half|--open] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink|--residual|--calibrated|--calibrated-half|--open] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+        "Usage: draft-cli trk-open-eval [--lookahead] <seed> <pods> [samples] | draft-cli trk-audit [--swaps] <seed> <pods> [samples] | draft-cli trk-wheel | draft-cli trk-compare-pick <seed> [samples] | draft-cli trk-max-pick [--common|--shrink|--residual|--calibrated|--calibrated-half|--open|--lookahead] <seed> [samples] | draft-cli trk-max [--common|--shrink|--residual|--calibrated|--calibrated-half|--open|--lookahead] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink|--residual|--calibrated|--calibrated-half|--open|--lookahead] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
     );
     std::process::exit(2);
 }

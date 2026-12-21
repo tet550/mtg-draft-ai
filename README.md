@@ -481,3 +481,14 @@ target/release/draft-cli trk-max --open 1011 8
 echo '| 258 244 227 196 245 72 108 270 200 272 47 191 109 168' | target/release/draft-cli trk-max-pick --open 1011 8
 target/release/draft-cli trk-open-eval 1000 1000 8 > open.csv
 ```
+
+### 3手先までのピック比較
+
+`--lookahead` は100%校正を使い、初手から5手目まで上位4種を16通りの仮想卓で比較します。各卓で次の3枚を順に選び、3手後の平均予測が最大のカードを取ります。[条件・検証結果](data/trk/lookahead_benchmark.md)
+
+```sh
+cargo build --release --locked -p draft-cli
+target/release/draft-cli trk-max --lookahead 2003 8
+echo '| 291 322 304 79 263 337 285 221 118 41 130 7 207 146' | target/release/draft-cli trk-max-pick --lookahead 2003 8
+target/release/draft-cli trk-open-eval --lookahead 2000 1000 8 > lookahead.csv
+```

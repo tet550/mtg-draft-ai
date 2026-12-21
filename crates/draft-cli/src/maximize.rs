@@ -109,6 +109,7 @@ pub enum Scoring {
     Residual,
     Calibrated,
     Open,
+    Lookahead,
     Half,
 }
 
@@ -232,7 +233,11 @@ fn calibrate(pair: usize, score: f64) -> f64 {
 fn rank(method: Scoring, id: CardId, pair: usize, plan: usize) -> (i32, i32, CardId) {
     let value = if matches!(
         method,
-        Scoring::Residual | Scoring::Calibrated | Scoring::Open | Scoring::Half
+        Scoring::Residual
+            | Scoring::Calibrated
+            | Scoring::Open
+            | Scoring::Lookahead
+            | Scoring::Half
     ) {
         let model = &*RESIDUAL;
         let c = &model.cards[id as usize];
@@ -278,11 +283,15 @@ fn score(method: Scoring, list: &[CardId], pair: usize) -> (f64, usize) {
     }
     if matches!(
         method,
-        Scoring::Residual | Scoring::Calibrated | Scoring::Open | Scoring::Half
+        Scoring::Residual
+            | Scoring::Calibrated
+            | Scoring::Open
+            | Scoring::Lookahead
+            | Scoring::Half
     ) {
         let raw = RESIDUAL.value(list, pair, plan);
         let value = match method {
-            Scoring::Calibrated | Scoring::Open => calibrate(pair, raw),
+            Scoring::Calibrated | Scoring::Open | Scoring::Lookahead => calibrate(pair, raw),
             Scoring::Half => (raw + calibrate(pair, raw)) * 0.5,
             _ => raw,
         };
@@ -425,7 +434,20 @@ fn choose(
             totals[i] += (0.0008 * outs[i]).min(0.003) * (1. - step as f64 / 13.);
         }
     }
-    let i = (0..pack.len())
+    if method == Scoring::Lookahead && pool.len() < 5 {
+        totals = rollout(pack, pool, samples, seed, projections);
+    }
+    let i = best_index(pack, &totals);
+    Choice {
+        index: i,
+        projections,
+        scores: totals,
+        outs,
+    }
+}
+
+fn best_index(pack: &[CardId], totals: &[f64; 14]) -> usize {
+    (0..pack.len())
         .min_by(|&a, &b| {
             totals[b].total_cmp(&totals[a]).then_with(|| {
                 CARDS[pack[a] as usize]
@@ -433,13 +455,69 @@ fn choose(
                     .cmp(&CARDS[pack[b] as usize].alsa)
             })
         })
-        .unwrap();
-    Choice {
-        index: i,
-        projections,
-        scores: totals,
-        outs,
+        .unwrap()
+}
+
+// Stop before any simulated pack can wheel back to our seat.
+fn rollout(
+    pack: &[CardId],
+    pool: &[CardId],
+    samples: &[Future],
+    seed: u64,
+    projections: [f64; 14],
+) -> [f64; 14] {
+    const WORLDS: usize = 16;
+    let mut candidates = Vec::new();
+    let mut remaining = projections;
+    for _ in 0..4 {
+        let i = best_index(pack, &remaining);
+        if !remaining[i].is_finite() {
+            break;
+        }
+        candidates.push(i);
+        for (j, &id) in pack.iter().enumerate() {
+            if id == pack[i] {
+                remaining[j] = f64::NEG_INFINITY;
+            }
+        }
     }
+    let mut sums = [0.; 14];
+    let mut rng = Sampler(seed ^ 0x942c05b02fcfe184);
+    for _ in 0..WORLDS {
+        let world = rng.index(usize::MAX) as u64;
+        let mut draft = Draft::new(Sampler(world).pod());
+        let mut bots = Bots::new(world, Policy::Color);
+        for _ in 0..=pool.len() {
+            bots.advance(&mut draft, None);
+        }
+        let mut paths: Vec<_> = candidates
+            .iter()
+            .map(|&i| {
+                let mut p = pool.to_vec();
+                p.push(pack[i]);
+                p
+            })
+            .collect();
+        for depth in 0..3 {
+            let visible = draft.pack(0).unwrap();
+            for (&i, path) in candidates.iter().zip(&mut paths) {
+                let values = project(Scoring::Calibrated, visible, path, samples).values;
+                let pick = best_index(visible, &values);
+                path.push(visible[pick]);
+                if depth == 2 {
+                    sums[i] += values[pick];
+                }
+            }
+            bots.advance(&mut draft, None);
+        }
+    }
+    let mut scores = [f64::NEG_INFINITY; 14];
+    for (j, id) in pack.iter().enumerate() {
+        if let Some(&i) = candidates.iter().find(|&&i| pack[i] == *id) {
+            scores[j] = sums[i] / WORLDS as f64;
+        }
+    }
+    scores
 }
 
 struct ResultDeck {
@@ -531,7 +609,9 @@ fn draft(method: Scoring, seed: u64, samples: &[Future], verbose: bool) -> [Card
                 outs,
             } = choose(method, pack, &pool[..step], samples, seed);
             if verbose {
-                let detail = if method == Scoring::Open && step < 13 {
+                let detail = if method == Scoring::Lookahead && step < 5 {
+                    format!(" rollout={:.5}", scores[i])
+                } else if method == Scoring::Open && step < 13 {
                     format!(" outs={:.2} pick_score={:.5}", outs[i], scores[i])
                 } else {
                     String::new()
@@ -609,7 +689,20 @@ pub fn recommend(
             );
             continue;
         }
-        let extra = if method == Scoring::Open {
+        let extra = if method == Scoring::Lookahead && pool.len() < 5 {
+            let vals = scores[..pack.len()]
+                .iter()
+                .map(|x| {
+                    if x.is_finite() {
+                        x.to_string()
+                    } else {
+                        "null".into()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(",\"rollouts\":[{vals}]")
+        } else if method == Scoring::Open {
             format!(
                 ",\"pick_scores\":{:?},\"outs\":{:?}",
                 &scores[..pack.len()],
@@ -629,7 +722,12 @@ pub fn recommend(
 }
 
 // Paired diagnostic. Probe packs and continuations are never seen by draft().
-pub fn compare_open(start: u64, pods: u32, count: usize) {
+pub fn compare_open(start: u64, pods: u32, count: usize, lookahead: bool) {
+    let alt = if lookahead {
+        ("lookahead", Scoring::Lookahead)
+    } else {
+        ("open", Scoring::Open)
+    };
     println!("seed,policy,first,eligible_pairs,outs4,outs8,outs14,pair,value");
     for offset in 0..pods {
         let seed = start.wrapping_add(offset as u64);
@@ -638,7 +736,7 @@ pub fn compare_open(start: u64, pods: u32, count: usize) {
         let unseen = continuations(method, seed ^ 0xb42dcb432deaa832, count);
         let probe = Draft::new(Sampler(seed ^ 0xac3b71942544fec1).pod());
         let pack = probe.pack(0).unwrap();
-        for (name, policy) in [("calibrated", method), ("open", Scoring::Open)] {
+        for (name, policy) in [("calibrated", method), alt] {
             let pool = draft(policy, seed, &samples, false);
             let pairs = PAIRS
                 .iter()
@@ -742,6 +840,33 @@ pub fn run(method: Scoring, seed: u64, pods: u32, samples: usize, bench: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lookahead_limits_search_and_preserves_base_scores() {
+        let seed = 2000;
+        let samples = continuations(Scoring::Calibrated, seed, 1);
+        assert_eq!(samples, continuations(Scoring::Lookahead, seed, 1));
+        let pack = Sampler(seed).pod()[0][0];
+        let base = choose(Scoring::Calibrated, &pack, &[], &samples, seed);
+        let pick = choose(Scoring::Lookahead, &pack, &[], &samples, seed);
+        assert_eq!(base.projections, pick.projections);
+        assert!(pick.scores[base.index].is_finite());
+        assert_eq!(pick.scores.iter().filter(|v| v.is_finite()).count(), 4);
+        assert_eq!(
+            pick.scores,
+            choose(Scoring::Lookahead, &pack, &[], &samples, seed).scores
+        );
+        let late = choose(Scoring::Lookahead, &pack[5..], &pack[..5], &samples, seed);
+        assert_eq!(late.scores, late.projections);
+    }
+
+    #[test]
+    fn lookahead_shares_duplicate_branches() {
+        let samples = continuations(Scoring::Calibrated, 30, 1);
+        let pick = choose(Scoring::Lookahead, &[183; 10], &[260; 4], &samples, 30);
+        assert!(pick.scores[0].is_finite());
+        assert_eq!(pick.scores[..10], [pick.scores[0]; 10]);
+    }
+
     #[test]
     fn open_changes_close_picks_without_changing_calibration() {
         let seed = 1011;
