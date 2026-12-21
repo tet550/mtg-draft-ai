@@ -73,16 +73,24 @@ def features(color,deck):
     return [int(color==c) for c in ar.PAIRS]+[int(k in matched) for k in ar.PLANS]+[v/total for v in means]
 
 
+def excess(deck):
+    """Mana value above three per nonland copy, capped at three. Lands score zero."""
+    table = ar.cards()
+    return sum(q*max(0,min(table[n]['mv'],6)-3) for n,q in deck.items() if table[n]['kind']!='land')
+
+
 def design(rows,col):
     import numpy as np
     x = rows[:,:-8]
     return x if col is None else np.column_stack((x,rows[:,col]-3))
 
 
-def calibrate(train,col):
+def calibrate(train,col,extra=None):
     import numpy as np
     w,n = train[:,-2:].T
     x = design(train,col)
+    if extra is not None:
+        x = np.column_stack((x,extra))
     beta = np.zeros(x.shape[1])
     for _ in range(20):
         p = 1/(1+np.exp(-x@beta))

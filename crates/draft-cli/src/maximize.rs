@@ -43,7 +43,7 @@ struct Model {
 static MODEL: LazyLock<Model> = LazyLock::new(|| {
     let mut rows = include_str!("../../../data/trk/pick_model.txt").lines();
     let pairs = rows.next().unwrap().split_whitespace().collect();
-    let weights = rows
+    let weights: Vec<f64> = rows
         .next()
         .unwrap()
         .split_whitespace()
@@ -61,6 +61,7 @@ static MODEL: LazyLock<Model> = LazyLock::new(|| {
         })
         .collect();
     assert_eq!(plans.len(), P);
+    assert_eq!(weights.len(), 12 + P);
     fn grades(s: &str) -> [u8; 10] {
         s.chars()
             .map(|c| c.to_digit(16).unwrap() as u8)
@@ -110,9 +111,12 @@ fn score(list: &[CardId], pair: usize) -> (f64, usize) {
     let mut source = [0u8; P];
     let mut payoff = [0u8; P];
     let mut types = 0;
+    let mut excess = 0;
     for &id in list {
         let c = &model.cards[id as usize];
         types |= c.types;
+        // Mana value above three, capped at three. Missing slots add nothing.
+        excess += INFO[id as usize].mv.clamp(3, 6) - 3;
         for (mut bits, counts) in [(c.source, &mut source), (c.payoff, &mut payoff)] {
             while bits != 0 {
                 counts[bits.trailing_zeros() as usize] += 1;
@@ -143,7 +147,7 @@ fn score(list: &[CardId], pair: usize) -> (f64, usize) {
         .map(|&id| model.cards[id as usize].grade[plan][pair] as u32)
         .sum();
     let avg = sum as f64 / 46.;
-    logit += model.weights[10 + P] * (avg - 3.);
+    logit += model.weights[10 + P] * (avg - 3.) + model.weights[11 + P] * excess as f64;
     (1. / (1. + (-logit).exp()), plan)
 }
 
@@ -462,7 +466,7 @@ mod tests {
         let pool = draft(42, &samples, false);
         assert_eq!(pool, draft(42, &samples, false));
         let d = build(&pool).unwrap();
-        assert!((d.value - 0.63204).abs() < 0.00001);
+        assert!((d.value - 0.64868).abs() < 0.00001);
         assert!(d.mana >= 6.5);
         let mut unused = pool.to_vec();
         for id in d.deck.spells {

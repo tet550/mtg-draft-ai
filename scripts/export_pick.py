@@ -28,9 +28,9 @@ def rows():
         yield ' '.join([str(flags[0]),str(flags[1]),str(mask),grades('all'),*extra])
 
 
-def calibration(train):
-    # Use the exact design of benchmark_reviews, without looking at either test set.
-    coef = bench.calibrate(train,-6)
+def calibration(train,excess):
+    # The design of benchmark_reviews plus excess mana, without looking at either test set.
+    coef = bench.calibrate(train,-6,excess)
     yield ' '.join(ar.PAIRS)
     yield ' '.join(f'{v:.10f}' for v in coef)
     for k,(_,color,*_) in ar.PLANS.items():
@@ -47,4 +47,5 @@ if __name__=='__main__':
         import numpy as np
         _,events = bench.games(args.premier,bench.SHA256)
         train = np.array([bench.features(c,d)+[w,n] for c,d,w,n in events['PremierDraft']])
-        (tv.DATA/'pick_model.txt').write_text('\n'.join(calibration(train))+'\n',encoding='utf8')
+        excess = np.array([bench.excess(d) for _,d,_,_ in events['PremierDraft']])
+        (tv.DATA/'pick_model.txt').write_text('\n'.join(calibration(train,excess))+'\n',encoding='utf8')
