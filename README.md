@@ -414,3 +414,14 @@ python3 scripts/archetypes.py --build data/raw/game_data_public.TRK.PremierDraft
 - ピックは全色ペアの実績とパックの役割を提示し、取得済みの非土地を最も多く使える色ペア（同率含む）を詳しく扱います。色未定時のレビューや、cohort=false の戦略は候補です。パックの別候補は取得済みに含めません。完成デッキは基本土地2種類から推定した色で条件を満たす戦略のみ扱います。提示する詳細は色ごとに最大3戦略で、レビューの有無、構成との一致、役割枚数順です。
 - `--min-samples` は既定100です。勝率には試合数、GIHには引いた延べ枚数、IWDには引いた枚数と引かなかった枚数の両方を要求します。不足時は値を伏せます。実行時に閾値を上げた場合、根拠不足となった up / down は適用候補から外します。
 - `data/trk/archetypes.tsv` の card_id は cards.txt の0始まりの行番号です。−1は集団のドラフト数・試合数・勝数、その他はカードの観測数・勝数です。allは色全体です。集団の行とカードの行で未使用の列は0です。
+
+### TRKの乗算方式を比較する
+
+`trk-max`、`trk-max-pick`、`trk-max-eval` の直後に `--common`（共通倍率）または `--shrink`（色・主戦略別の縮小推定）を指定できます。省略時は従来のロジスティック回帰です。[1,000卓の比較と注意点](data/trk/review_benchmark.md) を参照してください。係数表は `scripts/export_pick.py --premier` の実行時に既定方式と一緒に再生成されます。
+
+```sh
+cargo build --release --locked
+target/release/draft-cli trk-max-eval 0 1000 8
+target/release/draft-cli trk-max-eval --common 0 1000 8
+target/release/draft-cli trk-max-eval --shrink 0 1000 8
+```

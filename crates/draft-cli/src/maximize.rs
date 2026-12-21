@@ -100,6 +100,49 @@ static MODEL: LazyLock<Model> = LazyLock::new(|| {
     }
 });
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Scoring {
+    Original,
+    Common,
+    Shrunk,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Group {
+    base: f64,
+    mean: f64,
+    sd: f64,
+    slope: f64,
+}
+
+struct Relative {
+    common: f64,
+    groups: [[Group; P + 1]; 10],
+}
+
+static RELATIVE: LazyLock<Relative> = LazyLock::new(|| {
+    let mut lines = include_str!("../../../data/trk/pick_relative.txt").lines();
+    let common = lines.next().unwrap().parse().unwrap();
+    let mut groups = [[Group::default(); P + 1]; 10];
+    for line in lines {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        let p = MODEL.pairs.iter().position(|&c| c == fields[0]).unwrap();
+        let group = Group {
+            base: fields[3].parse().unwrap(),
+            mean: fields[4].parse().unwrap(),
+            sd: fields[5].parse().unwrap(),
+            slope: fields[7].parse().unwrap(),
+        };
+        match fields[1] {
+            "*" => groups[p].fill(group),
+            "none" => groups[p][P] = group,
+            name => groups[p][MODEL.plans.iter().position(|k| k.name == name).unwrap()] = group,
+        }
+    }
+    assert!(groups.iter().flatten().all(|g| g.sd > 0.));
+    Relative { common, groups }
+});
+
 fn rank(id: CardId, pair: usize, plan: usize) -> (u8, i32, CardId) {
     (
         10 - MODEL.cards[id as usize].grade[plan][pair],
@@ -108,7 +151,7 @@ fn rank(id: CardId, pair: usize, plan: usize) -> (u8, i32, CardId) {
     )
 }
 
-fn score(list: &[CardId], pair: usize) -> (f64, usize) {
+fn score(method: Scoring, list: &[CardId], pair: usize) -> (f64, usize) {
     let model = &*MODEL;
     let mut source = [0u8; P];
     let mut payoff = [0u8; P];
@@ -145,7 +188,20 @@ fn score(list: &[CardId], pair: usize) -> (f64, usize) {
         .iter()
         .map(|&id| model.cards[id as usize].grade[plan][pair] as u32)
         .sum();
-    logit += model.weights[10 + P] * (sum as f64 / 46. - 3.);
+    let avg = sum as f64 / 46.;
+    if method != Scoring::Original {
+        let g = RELATIVE.groups[pair][plan];
+        let alpha = if method == Scoring::Shrunk {
+            g.slope
+        } else {
+            RELATIVE.common
+        };
+        return (
+            (g.base * (1. + alpha * (avg - g.mean) / g.sd)).clamp(0., 1.),
+            plan,
+        );
+    }
+    logit += model.weights[10 + P] * (avg - 3.);
     (1. / (1. + (-logit).exp()), plan)
 }
 
@@ -169,7 +225,12 @@ fn future(seed: u64) -> Future {
     result
 }
 
-fn choose(pack: &[CardId], pool: &[CardId], samples: &[Future]) -> (usize, [f64; 14]) {
+fn choose(
+    method: Scoring,
+    pack: &[CardId],
+    pool: &[CardId],
+    samples: &[Future],
+) -> (usize, [f64; 14]) {
     let mut totals = [0.; 14];
     for sample in samples {
         let mut best = [0f64; 14];
@@ -182,13 +243,13 @@ fn choose(pack: &[CardId], pool: &[CardId], samples: &[Future]) -> (usize, [f64;
                 .collect();
             list.sort_unstable_by_key(|&id| rank(id, p, P));
             list.truncate(23);
-            let base = score(&list, p).0;
+            let base = score(method, &list, p).0;
             for (i, &id) in pack.iter().enumerate() {
                 let mut value = base;
                 if deck::eligible(id, pair) {
                     let removed = if list.len() == 23 { list.pop() } else { None };
                     list.push(id);
-                    let projected = score(&list, p).0;
+                    let projected = score(method, &list, p).0;
                     value = if removed.is_some() {
                         base.max(projected)
                     } else {
@@ -223,7 +284,7 @@ struct ResultDeck {
     pair: usize,
     mana: f64,
 }
-fn build(pool: &[CardId; 42]) -> Option<ResultDeck> {
+fn build(method: Scoring, pool: &[CardId; 42]) -> Option<ResultDeck> {
     let mut options = Vec::new();
     for (p, &pair) in PAIRS.iter().enumerate() {
         let mut list: Vec<_> = pool
@@ -236,13 +297,13 @@ fn build(pool: &[CardId; 42]) -> Option<ResultDeck> {
         }
         list.sort_unstable_by_key(|&id| rank(id, p, P));
         // Improve the actual scoring objective, including changes of main plan.
-        let mut value = score(&list[..23], p).0;
+        let mut value = score(method, &list[..23], p).0;
         loop {
             let mut change = None;
             for i in 0..23 {
                 for j in 23..list.len() {
                     list.swap(i, j);
-                    let v = score(&list[..23], p).0;
+                    let v = score(method, &list[..23], p).0;
                     list.swap(i, j);
                     if v > value {
                         value = v;
@@ -256,7 +317,7 @@ fn build(pool: &[CardId; 42]) -> Option<ResultDeck> {
         // Keep cheaper alternatives for mana-gate failures.
         loop {
             let spells = list[..23].try_into().unwrap();
-            let (value, plan) = score(&list[..23], p);
+            let (value, plan) = score(method, &list[..23], p);
             options.push(ResultDeck {
                 deck: Deck {
                     pair,
@@ -289,7 +350,7 @@ fn build(pool: &[CardId; 42]) -> Option<ResultDeck> {
     None
 }
 
-fn draft(seed: u64, samples: &[Future], verbose: bool) -> [CardId; 42] {
+fn draft(method: Scoring, seed: u64, samples: &[Future], verbose: bool) -> [CardId; 42] {
     let mut draft = Draft::new(Sampler(seed).pod());
     let mut bots = Bots::new(seed, Policy::Color);
     let mut pool = [0; 42];
@@ -298,7 +359,7 @@ fn draft(seed: u64, samples: &[Future], verbose: bool) -> [CardId; 42] {
             None
         } else {
             let pack = draft.pack(0).unwrap();
-            let (i, value) = choose(pack, &pool[..step], samples);
+            let (i, value) = choose(method, pack, &pool[..step], samples);
             if verbose {
                 println!(
                     "P{}P{} [{:3}] {} projection={:.4}",
@@ -342,11 +403,16 @@ fn observation(line: &str) -> Result<(Vec<CardId>, Vec<CardId>), String> {
     Ok((pool, pack))
 }
 
-pub fn recommend(seed: u64, count: usize, input: impl std::io::BufRead) -> Result<(), String> {
+pub fn recommend(
+    method: Scoring,
+    seed: u64,
+    count: usize,
+    input: impl std::io::BufRead,
+) -> Result<(), String> {
     let samples = continuations(seed, count);
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
-        let (i, values) = choose(&pack, &pool, &samples);
+        let (i, values) = choose(method, &pack, &pool, &samples);
         println!(
             "{{\"card_id\":{},\"index\":{},\"projections\":{:?}}}",
             pack[i],
@@ -357,7 +423,9 @@ pub fn recommend(seed: u64, count: usize, input: impl std::io::BufRead) -> Resul
     Ok(())
 }
 
-pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
+pub fn run(method: Scoring, seed: u64, pods: u32, samples: usize, bench: bool) {
+    let mut all_colors = [0u32; 10];
+    let mut all_plans = [[0u32; P + 1]; 10];
     let mut valid = [0; 2];
     let mut sums = [0.; 2];
     let mut better = [0; 2];
@@ -367,7 +435,7 @@ pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
     for i in 0..pods {
         let s = seed.wrapping_add(i as u64);
         let futures = continuations(s, samples);
-        let opt = build(&draft(s, &futures, !bench));
+        let opt = build(method, &draft(method, s, &futures, !bench));
         if !bench {
             if let Some(r) = opt {
                 let plan = MODEL.plans.get(r.plan).map_or("all", |k| k.name);
@@ -381,7 +449,11 @@ pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
             }
             return;
         }
-        let base = build(&draft(s, &[], false));
+        if let Some(d) = &opt {
+            all_colors[d.pair] += 1;
+            all_plans[d.pair][d.plan] += 1;
+        }
+        let base = build(method, &draft(method, s, &[], false));
         valid[0] += u32::from(base.is_some());
         valid[1] += u32::from(opt.is_some());
         if let (Some(a), Some(b)) = (base, opt) {
@@ -399,6 +471,25 @@ pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
     println!(
         "pods={pods} samples={samples} valid(alsa-color,max)={valid:?} paired={paired} higher={better:?}"
     );
+    println!(
+        "all valid max colors {:?} counts={all_colors:?}",
+        MODEL.pairs
+    );
+    for (p, row) in all_plans.iter().enumerate() {
+        if all_colors[p] == 0 {
+            continue;
+        }
+        print!("{}", MODEL.pairs[p]);
+        for (k, &count) in row.iter().enumerate() {
+            if count > 0 {
+                print!(
+                    " {}={count}",
+                    MODEL.plans.get(k).map_or("none", |plan| plan.name)
+                );
+            }
+        }
+        println!();
+    }
     if paired > 0 {
         println!(
             "colors {:?} counts={colors:?} mean ALSA={:?}",
@@ -416,6 +507,26 @@ pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn relative_group_and_fallback() {
+        let wr = RELATIVE.groups[2];
+        assert_eq!(MODEL.plans[8].name, "power8");
+        assert!(wr[8].slope < RELATIVE.common);
+        assert!(wr[P].slope > RELATIVE.common);
+        assert_eq!(wr[0].mean, wr[1].mean);
+        assert_ne!(wr[0].mean, wr[8].mean);
+        let list = [173; 23];
+        for (method, alpha) in [
+            (Scoring::Common, RELATIVE.common),
+            (Scoring::Shrunk, wr[P].slope),
+        ] {
+            let (v, k) = score(method, &list, 2);
+            assert_eq!(k, P);
+            let expected = wr[P].base * (1. + alpha * (4.5 - wr[P].mean) / wr[P].sd);
+            assert!((v - expected).abs() < 1e-9);
+        }
+    }
+
     #[test]
     fn validate_observation() {
         assert!(observation("| 0 1 2 3 4 5 6 7 8 9 10 11 12 13").is_ok());
@@ -435,7 +546,12 @@ mod tests {
 
     #[test]
     fn take_upgrade_not_duplicate_or_land() {
-        let (best, v) = choose(&[147, 183, 183], &[260; 22], &[[[None; 42]; 10]]);
+        let (best, v) = choose(
+            Scoring::Original,
+            &[147, 183, 183],
+            &[260; 22],
+            &[[[None; 42]; 10]],
+        );
         assert!(best == 1 || best == 2);
         assert!(v[best] > v[0]);
         assert_eq!(v[1], v[2]);
@@ -444,9 +560,9 @@ mod tests {
     #[test]
     fn same_seed_and_legal_build() {
         let samples = continuations(42, 8);
-        let pool = draft(42, &samples, false);
-        assert_eq!(pool, draft(42, &samples, false));
-        let d = build(&pool).unwrap();
+        let pool = draft(Scoring::Original, 42, &samples, false);
+        assert_eq!(pool, draft(Scoring::Original, 42, &samples, false));
+        let d = build(Scoring::Original, &pool).unwrap();
         assert!((d.value - 0.66208).abs() < 0.00001);
         assert!(d.mana >= 6.5);
         let mut unused = pool.to_vec();
@@ -455,6 +571,6 @@ mod tests {
             unused.swap_remove(unused.iter().position(|&x| x == id).unwrap());
         }
         assert_eq!(d.deck.stats.lands().iter().sum::<i32>(), 17);
-        assert!(build(&[147; 42]).is_none());
+        assert!(build(Scoring::Original, &[147; 42]).is_none());
     }
 }

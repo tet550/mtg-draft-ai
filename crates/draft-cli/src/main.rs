@@ -18,6 +18,17 @@ fn main() {
     {
         let mode = args.next().unwrap();
         let bench = mode == "trk-max-eval";
+        let method = match args.peek().map(String::as_str) {
+            Some("--shrink") => {
+                args.next();
+                maximize::Scoring::Shrunk
+            }
+            Some("--common") => {
+                args.next();
+                maximize::Scoring::Common
+            }
+            _ => maximize::Scoring::Original,
+        };
         let seed = args
             .next()
             .and_then(|s| s.parse().ok())
@@ -41,13 +52,13 @@ fn main() {
             usage()
         }
         if mode == "trk-max-pick" {
-            if let Err(e) = maximize::recommend(seed, samples, std::io::stdin().lock()) {
+            if let Err(e) = maximize::recommend(method, seed, samples, std::io::stdin().lock()) {
                 eprintln!("{e}");
                 std::process::exit(1)
             }
             return;
         }
-        return maximize::run(seed, pods, samples, bench);
+        return maximize::run(method, seed, pods, samples, bench);
     }
     if args
         .peek()
@@ -187,7 +198,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk-max-pick <seed> [samples] | draft-cli trk-max <seed> [samples] | draft-cli trk-max-eval <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+        "Usage: draft-cli trk-max-pick [--common|--shrink] <seed> [samples] | draft-cli trk-max [--common|--shrink] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
     );
     std::process::exit(2);
 }

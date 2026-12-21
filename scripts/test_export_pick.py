@@ -21,3 +21,18 @@ class ExportTests(unittest.TestCase):
             self.assertEqual((int(s),int(p)),ar.LIMITS[key])
             color = ar.PLANS[key][1].rstrip('+')
             self.assertEqual(int(index),ar.PAIRS.index(color) if color in ar.PAIRS else 10)
+
+    def test_relative_groups(self):
+        common,*lines = (DATA/'pick_relative.txt').read_text().splitlines()
+        colors = set()
+        for line in lines:
+            color,plan,size,base,mean,sd,raw,shrunk = line.split()
+            if plan=='*':
+                colors.add(color)
+            else:
+                self.assertIn(color,colors)
+                self.assertGreaterEqual(int(size),100)
+                self.assertIn(plan,[*export_pick.ar.PLANS,'none'])
+            self.assertTrue(0<float(base)<1 and 0<float(mean)<5 and float(sd)>0)
+            self.assertAlmostEqual(float(shrunk),(int(size)*float(raw)+500*float(common))/(int(size)+500))
+        self.assertEqual(colors,set(export_pick.ar.PAIRS))
