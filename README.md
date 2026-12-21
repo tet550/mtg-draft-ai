@@ -470,3 +470,14 @@ python3 scripts/calibrate_pick.py data/raw/game_data_public.TRK.PremierDraftComb
 cargo run --release --locked -p draft-cli -- trk-audit 0 1000 8
 cargo run --release --locked -p draft-cli -- trk-audit --swaps 495 1 8
 ```
+
+### 受け入れを考慮するピック
+
+`--open` は100%校正を使い、第1パックで次の一手の有効候補数を加味します。既定の挙動は維持します。[判定方法と比較結果](data/trk/open_benchmark.md)
+
+```sh
+cargo build --release --locked -p draft-cli
+target/release/draft-cli trk-max --open 1011 8
+echo '| 258 244 227 196 245 72 108 270 200 272 47 191 109 168' | target/release/draft-cli trk-max-pick --open 1011 8
+target/release/draft-cli trk-open-eval 1000 1000 8 > open.csv
+```

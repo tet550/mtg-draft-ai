@@ -108,6 +108,7 @@ pub enum Scoring {
     Shrunk,
     Residual,
     Calibrated,
+    Open,
     Half,
 }
 
@@ -231,7 +232,7 @@ fn calibrate(pair: usize, score: f64) -> f64 {
 fn rank(method: Scoring, id: CardId, pair: usize, plan: usize) -> (i32, i32, CardId) {
     let value = if matches!(
         method,
-        Scoring::Residual | Scoring::Calibrated | Scoring::Half
+        Scoring::Residual | Scoring::Calibrated | Scoring::Open | Scoring::Half
     ) {
         let model = &*RESIDUAL;
         let c = &model.cards[id as usize];
@@ -277,11 +278,11 @@ fn score(method: Scoring, list: &[CardId], pair: usize) -> (f64, usize) {
     }
     if matches!(
         method,
-        Scoring::Residual | Scoring::Calibrated | Scoring::Half
+        Scoring::Residual | Scoring::Calibrated | Scoring::Open | Scoring::Half
     ) {
         let raw = RESIDUAL.value(list, pair, plan);
         let value = match method {
-            Scoring::Calibrated => calibrate(pair, raw),
+            Scoring::Calibrated | Scoring::Open => calibrate(pair, raw),
             Scoring::Half => (raw + calibrate(pair, raw)) * 0.5,
             _ => raw,
         };
@@ -329,15 +330,30 @@ fn future(method: Scoring, seed: u64) -> Future {
     result
 }
 
-fn choose(
-    method: Scoring,
-    pack: &[CardId],
-    pool: &[CardId],
-    samples: &[Future],
-) -> (usize, [f64; 14]) {
-    let mut totals = [0.; 14];
+struct Choice {
+    index: usize,
+    projections: [f64; 14],
+    scores: [f64; 14],
+    outs: [f64; 14],
+}
+
+struct Projection {
+    values: [f64; 14],
+    skip: f64,
+}
+impl Projection {
+    fn outs(&self, floor: f64) -> usize {
+        self.values.iter().filter(|&&v| v >= floor + 0.001).count()
+    }
+}
+
+fn project(method: Scoring, pack: &[CardId], pool: &[CardId], samples: &[Future]) -> Projection {
+    let mut projections = [0.; 14];
+    let mut skip = 0.;
+
     for sample in samples {
         let mut best = [0f64; 14];
+        let mut baseline = 0f64;
         for (p, &pair) in PAIRS.iter().enumerate() {
             let mut list: Vec<_> = pool
                 .iter()
@@ -348,6 +364,7 @@ fn choose(
             list.sort_unstable_by_key(|&id| rank(method, id, p, P));
             list.truncate(23);
             let base = score(method, &list, p).0;
+            baseline = baseline.max(base);
             for (i, &id) in pack.iter().enumerate() {
                 let mut value = base;
                 if deck::eligible(id, pair) {
@@ -365,8 +382,47 @@ fn choose(
                 best[i] = best[i].max(value);
             }
         }
-        for (total, x) in totals.iter_mut().zip(best) {
-            *total += x;
+        skip += baseline;
+        for i in 0..pack.len() {
+            projections[i] += best[i];
+        }
+    }
+    let n = samples.len() as f64;
+    Projection {
+        values: projections.map(|x| x / n),
+        skip: skip / n,
+    }
+}
+
+fn choose(
+    method: Scoring,
+    pack: &[CardId],
+    pool: &[CardId],
+    samples: &[Future],
+    seed: u64,
+) -> Choice {
+    let projections = project(method, pack, pool, samples).values;
+    let mut totals = projections;
+    let mut outs = [0.; 14];
+    if method == Scoring::Open && pool.len() < 13 {
+        let step = pool.len();
+        let mut rng = Sampler(seed.wrapping_add(step as u64) ^ 0x47369320347ecf72);
+        let probes = rng.pod()[0];
+        let mut next = pool.to_vec();
+        // A common floor prevents gaining outs by weakening the current pool.
+        let mut floor = 0f64;
+        let mut futures = Vec::with_capacity(pack.len());
+        for &card in pack {
+            next.push(card);
+            let results: [Projection; 3] =
+                std::array::from_fn(|j| project(Scoring::Calibrated, &probes[j], &next, samples));
+            floor = floor.max(results[0].skip);
+            futures.push(results);
+            next.pop();
+        }
+        for (i, results) in futures.iter().enumerate() {
+            outs[i] = results.iter().map(|r| r.outs(floor) as f64).sum::<f64>() / 3.;
+            totals[i] += (0.0008 * outs[i]).min(0.003) * (1. - step as f64 / 13.);
         }
     }
     let i = (0..pack.len())
@@ -378,7 +434,12 @@ fn choose(
             })
         })
         .unwrap();
-    (i, totals.map(|x| x / samples.len() as f64))
+    Choice {
+        index: i,
+        projections,
+        scores: totals,
+        outs,
+    }
 }
 
 struct ResultDeck {
@@ -463,10 +524,20 @@ fn draft(method: Scoring, seed: u64, samples: &[Future], verbose: bool) -> [Card
             None
         } else {
             let pack = draft.pack(0).unwrap();
-            let (i, value) = choose(method, pack, &pool[..step], samples);
+            let Choice {
+                index: i,
+                projections: value,
+                scores,
+                outs,
+            } = choose(method, pack, &pool[..step], samples, seed);
             if verbose {
+                let detail = if method == Scoring::Open && step < 13 {
+                    format!(" outs={:.2} pick_score={:.5}", outs[i], scores[i])
+                } else {
+                    String::new()
+                };
                 println!(
-                    "P{}P{} [{:3}] {} projection={:.4}",
+                    "P{}P{} [{:3}] {} projection={:.4}{detail}",
                     step / 14 + 1,
                     step % 14 + 1,
                     pack[i],
@@ -517,10 +588,19 @@ pub fn recommend(
     let samples = continuations(method, seed, count);
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
-        let (i, values) = choose(method, &pack, &pool, &samples);
+        let Choice {
+            index: i,
+            projections: values,
+            scores,
+            outs,
+        } = choose(method, &pack, &pool, &samples, seed);
         if compare {
             let (alsa, color) = crate::bot::replay_weights(&pool, &pack);
-            let (j, v) = choose(Scoring::Shrunk, &pack, &pool, &samples);
+            let Choice {
+                index: j,
+                projections: v,
+                ..
+            } = choose(Scoring::Shrunk, &pack, &pool, &samples, seed);
             println!(
                 "{{\"alsa\":{alsa:?},\"color\":{color:?},\"original\":{},\"shrink\":{},\"values\":{:?}}}",
                 pack[i],
@@ -529,14 +609,53 @@ pub fn recommend(
             );
             continue;
         }
+        let extra = if method == Scoring::Open {
+            format!(
+                ",\"pick_scores\":{:?},\"outs\":{:?}",
+                &scores[..pack.len()],
+                &outs[..pack.len()]
+            )
+        } else {
+            String::new()
+        };
         println!(
-            "{{\"card_id\":{},\"index\":{},\"projections\":{:?}}}",
+            "{{\"card_id\":{},\"index\":{},\"projections\":{:?}{extra}}}",
             pack[i],
             i,
             &values[..pack.len()]
         );
     }
     Ok(())
+}
+
+// Paired diagnostic. Probe packs and continuations are never seen by draft().
+pub fn compare_open(start: u64, pods: u32, count: usize) {
+    println!("seed,policy,first,eligible_pairs,outs4,outs8,outs14,pair,value");
+    for offset in 0..pods {
+        let seed = start.wrapping_add(offset as u64);
+        let method = Scoring::Calibrated;
+        let samples = continuations(method, seed, count);
+        let unseen = continuations(method, seed ^ 0xb42dcb432deaa832, count);
+        let probe = Draft::new(Sampler(seed ^ 0xac3b71942544fec1).pod());
+        let pack = probe.pack(0).unwrap();
+        for (name, policy) in [("calibrated", method), ("open", Scoring::Open)] {
+            let pool = draft(policy, seed, &samples, false);
+            let pairs = PAIRS
+                .iter()
+                .filter(|&&pair| deck::eligible(pool[0], pair))
+                .count();
+            let [a, b, c] = [4, 8, 14].map(|step| {
+                let r = project(method, pack, &pool[..step], &unseen);
+                r.outs(r.skip)
+            });
+            let (pair, value) =
+                build(method, &pool).map_or(("-", -1.), |d| (MODEL.pairs[d.pair], d.value));
+            println!(
+                "{seed},{name},{},{pairs},{a},{b},{c},{pair},{value}",
+                pool[0]
+            );
+        }
+    }
 }
 
 pub fn run(method: Scoring, seed: u64, pods: u32, samples: usize, bench: bool) {
@@ -624,6 +743,36 @@ pub fn run(method: Scoring, seed: u64, pods: u32, samples: usize, bench: bool) {
 mod tests {
     use super::*;
     #[test]
+    fn open_changes_close_picks_without_changing_calibration() {
+        let seed = 1011;
+        let samples = continuations(Scoring::Calibrated, seed, 8);
+        assert_eq!(samples, continuations(Scoring::Open, seed, 8));
+        let pack = Sampler(seed).pod()[0][0];
+        let old = choose(Scoring::Calibrated, &pack, &[], &samples, seed);
+        let new = choose(Scoring::Open, &pack, &[], &samples, seed);
+        assert_eq!(old.projections, new.projections);
+        assert_ne!(old.index, new.index);
+        assert!(new.outs[new.index] > new.outs[old.index]);
+        assert!(new.projections[new.index] >= old.projections[old.index] - 0.003);
+        let late = choose(Scoring::Open, &pack, &pack, &samples, seed);
+        let reference = choose(Scoring::Calibrated, &pack, &pack, &samples, seed);
+        assert_eq!(late.scores, reference.projections);
+        assert_eq!(late.index, reference.index);
+    }
+
+    #[test]
+    fn count_outs_against_shared_threshold() {
+        let mut p = Projection {
+            values: [0.60; 14],
+            skip: 0.59,
+        };
+        p.values[0] = 0.601;
+        p.values[1] = 0.6009;
+        assert_eq!(p.outs(p.skip), 14);
+        assert_eq!(p.outs(0.60), 1);
+    }
+
+    #[test]
     fn relative_group_and_fallback() {
         let wr = RELATIVE.groups[2];
         assert_eq!(MODEL.plans[8].name, "power8");
@@ -709,11 +858,16 @@ mod tests {
 
     #[test]
     fn take_upgrade_not_duplicate_or_land() {
-        let (best, v) = choose(
+        let Choice {
+            index: best,
+            projections: v,
+            ..
+        } = choose(
             Scoring::Original,
             &[147, 183, 183],
             &[260; 22],
             &[[[None; 42]; 10]],
+            0,
         );
         assert!(best == 1 || best == 2);
         assert!(v[best] > v[0]);
