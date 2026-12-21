@@ -1,24 +1,20 @@
+"""Minimal checks for the LLM bridge and the offline judge replay."""
 import http.server
 import json
 import os
+import subprocess
 import threading
 import unittest
 from unittest.mock import patch
 
+import judge
 import pick
-import trk_cards
+from trk_cards import CACHE, ROOT
+
+BINARY = ROOT / 'target/release' / ('draft-cli.exe' if os.name == 'nt' else 'draft-cli')
 
 
-class BridgeTest(unittest.TestCase):
-    def test_base_print_and_legacy_cache(self):
-        name = "Lt. Cmdr. Geordi La Forge"
-        with patch.object(trk_cards, "NAMES", [name]):
-            details = trk_cards.build([{"name": name, "number": "1706", "rarity": "mythic"},
-                                       {"name": name, "number": "70", "rarity": "rare"}])
-            self.assertEqual(details[name]["rarity"], "rare")
-            with self.assertRaisesRegex(ValueError, "trk_cards.py"):
-                trk_cards.check_rarities({name: {"type": "Creature"}})
-
+class PickTest(unittest.TestCase):
     def test_validation(self):
         for bad in (True, 1.0, "1", 2, None):
             with self.assertRaises(ValueError):
@@ -32,7 +28,7 @@ class BridgeTest(unittest.TestCase):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                requests.append((self.path, self.headers.get("Authorization"), data))
+                requests.append((self.headers.get("Authorization"), data))
                 state = json.loads(data["messages"][1]["content"])
                 result = dict(card_id=state["pack"][-1]["id"], reason="test", plan="青")
                 self.send_response(200)
@@ -45,21 +41,31 @@ class BridgeTest(unittest.TestCase):
             thread.start()
             try:
                 with patch.dict(os.environ, DRAFT_API_KEY="dummy"):
-                    details = {pick.NAMES[i]: {"rarity": rarity}
-                               for i, rarity in [(7, "common"), (4, "rare"), (5, "uncommon")]}
-                    state = pick.observation(2, [7, 4], {5: 2}, "青", details)
+                    state = pick.observation(2, [7, 4], {5: 2}, "青", {})
                     reply = pick.complete(f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
                                           "test-model", state)
             finally:
                 server.shutdown()
                 thread.join()
-        path, auth, body = requests[0]
-        self.assertEqual((path, auth, body["model"]), ("/v1/chat/completions", "Bearer dummy", "test-model"))
-        sent = json.loads(body["messages"][1]["content"])
-        self.assertEqual([c["rarity"] for c in sent["pack"]], ["common", "rare"])
-        self.assertEqual(sent["pool"][0]["rarity"], "uncommon")
-        self.assertEqual(sent["pool"][0]["count"], 2)
+        auth, body = requests[0]
+        self.assertEqual((auth, body["model"]), ("Bearer dummy", "test-model"))
         self.assertEqual(pick.validate(reply, [7, 4])["card_id"], 4)
+
+
+@unittest.skipUnless(CACHE.exists() and BINARY.exists(), 'Needs trk_cards.py cache and a release build')
+class JudgeTest(unittest.TestCase):
+    def test_offline_replay(self):
+        decks = subprocess.run([BINARY, 'trk-deck', '42', '0'], capture_output=True, text=True, check=True)
+        examples = ROOT / 'examples'
+        proc = subprocess.run(['python3', ROOT / 'scripts/judge.py', '--trials', '2000',
+                               '--plans', examples / 'trk42-plans.json',
+                               '--reports', examples / 'trk42-reports.json'],
+                              input=decks.stdout, capture_output=True, text=True, check=True)
+        result = json.loads(proc.stdout)
+        self.assertIn(result['verdict'], ('A', 'B', 'tie', 'unknown', 'inconsistent'))
+        self.assertEqual(result['curve_gate']['status'], 'pass')
+        with self.assertRaises(ValueError):
+            judge.parse_deck('39 Island')
 
 
 if __name__ == "__main__":

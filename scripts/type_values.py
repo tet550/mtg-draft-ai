@@ -1,10 +1,15 @@
 """TRK priors with optional color-specific 17Lands reviews."""
 import csv
-from card_value import DATA, KINDS
+from trk_cards import ROOT
 from trk_mechanics import PLANS
 
+DATA = ROOT/'data/trk'
+KINDS = {row[0]:row[1] for row in csv.reader(
+    (DATA/'deck.tsv').read_text(encoding='utf8').splitlines(), delimiter='\t')}
+LAND = {n for n,k in KINDS.items() if k=='land'}
+
 POSTURES = ('pressure','balanced','attrition')
-PATH = DATA/'prior/type_values.tsv'
+PATH = DATA/'type_values.tsv'
 GUIDE = ('pressureは速攻、balancedは中速、attritionは消耗戦。個別事前値は0〜5。'
          '0は通常採用困難、2は穴埋め、3は標準、4は優先、5は最上位。'
          '戦略別の値はその戦略が機能する前提の置換値。未評価の組はそのタイプの基準行allを使う。'

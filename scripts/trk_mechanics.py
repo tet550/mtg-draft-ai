@@ -18,18 +18,6 @@ PLANS = {
     'tokens': ('トークン生成と強化','全色','token','token_reward','置換で宝物や手掛かり本来の用途を失う場合がある'),
 }
 
-# Match partner effects from text. Timing constraints are TRK-specific.
-MARU = 'Kobayashi Maru Scenario'
-RULES = 'Rules of Acquisition'
-COMBOS = {
-    'transfer': '3モード選択後、敗北誘発前に譲渡。相手の次のアップキープに敗北を強制できる',
-    'reset': '敗北誘発前に明滅。戻った時点で選択履歴をリセット',
-    'counter': '敗北モードを選んだ後、その誘発を打ち消す。全モード選択済みになる',
-    'sacrifice_nonland': '敗北誘発前に生け贄。Wrangler は攻撃したターンの終了時のみ',
-    'destroy_enchantment': '敗北誘発前に自分のエンチャントを破壊。爆薬は蓄積3個、Kirk は自身の生け贄が必要',
-}
-
-
 def tags(c):
     typ = c['type']
     text = re.sub(r'\([^()]*\)', '', c.get('text','')).lower()

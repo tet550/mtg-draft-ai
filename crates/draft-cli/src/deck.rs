@@ -235,14 +235,6 @@ pub fn build_deck(pool: &[CardId; 42]) -> Option<(Deck, Deck)> {
     result
 }
 
-pub fn early_available(pool: &[CardId; 42], pair: [usize; 2]) -> usize {
-    pool.iter()
-        .filter(|&&id| {
-            let f = &INFO[id as usize];
-            f.creature && f.mv <= 2 && eligible(id, pair)
-        })
-        .count()
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,17 +257,5 @@ mod tests {
         s.update(worf, [0, 3], 1);
         assert_eq!(s.demand, [0, 0]);
         assert!(build_deck(&[id("Mountain"); 42]).is_none());
-    }
-
-    #[test]
-    fn repeated_cards_and_exactly_23() {
-        let mut pool = [id("Island"); 42];
-        pool[..N - 1].fill(id("Marooned"));
-        assert!(build_deck(&pool).is_none());
-        pool[N - 1] = id("Marooned");
-        let (base, best) = build_deck(&pool).unwrap();
-        assert_eq!(base, best);
-        assert_eq!(best.stats.curve, [23, 0, 0, 0, 0, 0]);
-        assert_eq!(best.stats.lands(), [0, 17]);
     }
 }

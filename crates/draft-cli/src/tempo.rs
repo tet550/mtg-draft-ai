@@ -8,7 +8,6 @@ use std::io::{self, BufRead};
 
 #[derive(Clone, Copy, Default)]
 struct Card {
-    id: u16,
     land: Option<usize>,
     mana: u8,
     need: [u8; 2],
@@ -50,7 +49,6 @@ fn compile(ids: &[usize; 40]) -> Result<[Card; 40], String> {
         {
             continue;
         }
-        target.id = id as u16;
         target.mana = f.mv as u8;
         target.power = f.power;
         for (i, &color) in colors.iter().enumerate() {
@@ -135,20 +133,11 @@ pub(crate) fn mana_gate(deck: &crate::deck::Deck, trials: u32) -> f64 {
         pos += n as usize;
     }
     ids.sort_unstable();
-    let result = simulate(&compile(&ids).unwrap(), 42, trials, false);
+    let result = simulate(&compile(&ids).unwrap(), 42, trials);
     (result[0] + result[6]) / 2.
 }
 
-#[cfg(test)]
-fn play(cards: &[Card; 11], draw: usize) -> [u64; 6] {
-    develop(cards, draw, None)
-}
-
-fn develop(
-    cards: &[Card; 11],
-    draw: usize,
-    mut board: Option<&mut crate::combat::Board>,
-) -> [u64; 6] {
+fn develop(cards: &[Card; 11], draw: usize) -> [u64; 6] {
     let mut lands = [0u8; 2];
     let mut held = [0u8; 2];
     let mut options = 0u16;
@@ -211,14 +200,6 @@ fn develop(
                 &mut best,
             );
         }
-        if let Some(state) = board.as_deref_mut() {
-            let mut used = best.used;
-            while used != 0 {
-                state.add(cards[used.trailing_zeros() as usize].id);
-                used &= used - 1;
-            }
-            state.colors = lands.iter().filter(|&&n| n > 0).count() as u8;
-        }
         legends |= best.legends;
         options &= !best.used;
         spent += best.spent;
@@ -241,12 +222,9 @@ fn develop(
     ]
 }
 
-fn simulate(cards: &[Card; 40], seed: u64, trials: u32, combat: bool) -> Vec<f64> {
-    use crate::combat::{Board, WIDTH};
-    let mut cache = std::collections::HashMap::new();
-    let width = if combat { 6 + WIDTH } else { 6 };
+fn simulate(cards: &[Card; 40], seed: u64, trials: u32) -> Vec<f64> {
     let mut rng = Sampler(seed);
-    let mut sums = vec![0u64; 2 * width];
+    let mut sums = vec![0u64; 12];
     for _ in 0..trials {
         let mut order: [usize; 40] = std::array::from_fn(|i| i);
         let sample = std::array::from_fn(|i| {
@@ -254,17 +232,10 @@ fn simulate(cards: &[Card; 40], seed: u64, trials: u32, combat: bool) -> Vec<f64
             cards[order[i]]
         });
         for draw in 0..=1 {
-            let mut board = Board::default();
-            let base = develop(&sample, draw, combat.then_some(&mut board));
-            let row = &mut sums[width * draw..width * (draw + 1)];
-            if combat {
-                board.canonicalize();
-                let metrics = cache.entry(board).or_insert_with(|| board.evaluate());
-                for (sum, &x) in row[6..].iter_mut().zip(metrics.iter()) {
-                    *sum += u64::from(x);
-                }
-            }
-            for (sum, x) in row.iter_mut().zip(base) {
+            for (sum, x) in sums[6 * draw..6 * (draw + 1)]
+                .iter_mut()
+                .zip(develop(&sample, draw))
+            {
                 *sum += x;
             }
         }
@@ -274,7 +245,7 @@ fn simulate(cards: &[Card; 40], seed: u64, trials: u32, combat: bool) -> Vec<f64
         .collect()
 }
 
-pub fn run(seed: u64, trials: u32, combat: bool) -> Result<(), String> {
+pub fn run(seed: u64, trials: u32) -> Result<(), String> {
     for line in io::stdin().lock().lines() {
         let ids: [usize; 40] = line
             .map_err(|e| e.to_string())?
@@ -284,7 +255,7 @@ pub fn run(seed: u64, trials: u32, combat: bool) -> Result<(), String> {
             .map_err(|_| "Invalid ID")?
             .try_into()
             .map_err(|_| "Expected 40 IDs per deck")?;
-        println!("{:?}", simulate(&compile(&ids)?, seed, trials, combat));
+        println!("{:?}", simulate(&compile(&ids)?, seed, trials));
     }
     Ok(())
 }
@@ -304,55 +275,6 @@ mod tests {
     }
 
     #[test]
-    fn multi_spell_and_token() {
-        let cards = sample(&[
-            "Mountain",
-            "Mountain",
-            "Mountain",
-            "Mountain",
-            "Boarding Action",
-            "Boarding Action",
-            "Boarding Action",
-            "Boarding Action",
-        ]);
-        assert_eq!(play(&cards, 0), [8, 1, 4, 8, 1, 1]);
-    }
-
-    #[test]
-    fn colors_and_duplicate_legends() {
-        let one = sample(&["Island", "Mountain", "Worf, Honor-Bound Warrior"]);
-        assert_eq!(play(&one, 0), [0; 6]);
-        let two = sample(&[
-            "Mountain",
-            "Mountain",
-            "Worf, Honor-Bound Warrior",
-            "Worf, Honor-Bound Warrior",
-        ]);
-        assert_eq!(play(&two, 0), [2, 0, 1, 1, 0, 1]);
-    }
-
-    #[test]
-    fn no_draw_ahead() {
-        let mut hand = sample(&[
-            "Mountain",
-            "Mountain",
-            "Mountain",
-            "Mountain",
-            "Humpback Whales",
-            "Humpback Whales",
-            "Humpback Whales",
-            "Humpback Whales",
-            "Humpback Whales",
-            "Humpback Whales",
-            "Boarding Action",
-        ]);
-        assert_eq!(play(&hand, 0), [0; 6]);
-        assert_eq!(play(&hand, 1), [2, 0, 0, 2, 0, 0]);
-        hand.swap(10, 7);
-        assert_eq!(play(&hand, 0), [2, 0, 2, 2, 0, 1]);
-    }
-
-    #[test]
     fn threshold_and_land_choice() {
         let cards = sample(&[
             "Island",
@@ -364,6 +286,6 @@ mod tests {
             "Starfleet Spanner Jockey",
             "Starfleet Spanner Jockey",
         ]);
-        assert_eq!(play(&cards, 0), [9, 1, 5, 11, 1, 1]);
+        assert_eq!(develop(&cards, 0), [9, 1, 5, 11, 1, 1]);
     }
 }

@@ -1,9 +1,6 @@
 """Run one TRK seat through an explicit Chat Completions endpoint or offline mock."""
 import argparse
-import card_metrics
-import archetypes
 import fit
-import set_analysis
 from collections import Counter
 from contextlib import nullcontext
 import http.client
@@ -71,13 +68,8 @@ def observation(step, pack, pool, plan, details):
 
 def run(args):
     details = json.loads(CACHE.read_text(encoding="utf8")) if CACHE.exists() else {}
-    with_roles = args.archetypes or bool(args.role_feedback)
-    use_adjustments = args.conditional or with_roles
-    reviews = archetypes.reading(args.role_feedback,args.min_samples)
-    if args.endpoint or use_adjustments or args.card_metrics:
+    if args.endpoint:
         check_rarities(details)
-    if args.card_metrics:
-        details = card_metrics.attach(details,args.card_metrics,args.min_samples)
     command = ["cargo", "run", "--quiet", "--release", "--locked", "-p", "draft-cli",
                "--", "trk-agent", str(args.seed), args.bots]
     pool = Counter()
@@ -95,48 +87,22 @@ def run(args):
             state = observation(step, pack, pool, plan, details)
             if details:
                 state['structure'] = fit.pick({NAMES[i]:n for i,n in pool.items()},
-                                              [NAMES[i] for i in pack],reviewed=not args.prior_values)
-            if use_adjustments:
-                from conditional import PICK, evidence, validate as check_adjustments
-                state['conditional'] = evidence({NAMES[i]:n for i,n in pool.items()},[NAMES[i] for i in pack])
-            if with_roles:
-                state['archetypes'] = archetypes.evidence(
-                    {NAMES[i]:n for i,n in pool.items()},[NAMES[i] for i in pack],
-                    minimum=args.min_samples,feedback=reviews)
-            if args.set_prior:
-                state['set_prior'] = set_analysis.context({NAMES[i]:n for i,n in pool.items()},
-                                                          [NAMES[i] for i in pack])
-            if args.card_metrics:
-                state['card_reference_guide'] = card_metrics.GUIDE
+                                              [NAMES[i] for i in pack])
             if args.mock:
                 answer = {"card_id": pack[0], "reason": "先頭を選択", "plan": "オフライン動作確認"}
             else:
-                prompt = SYSTEM+'\n'+PICK if use_adjustments else SYSTEM
-                answer = complete(args.endpoint, args.model, state, system=prompt)
+                answer = complete(args.endpoint, args.model, state)
             decision = validate(answer, pack)
             selected = decision["card_id"]
-            if use_adjustments and not args.mock:
-                decision['adjustments'] = check_adjustments(answer.get('adjustments'),{NAMES[selected]})
             print(selected, file=proc.stdin, flush=True)
             pool[selected] += 1
             plan = decision["plan"]
             label = f"P{state['round']}P{state['pick']}"
             print(f"{label} [{selected}] {NAMES[selected]} | {decision['reason']} | {plan}", flush=True)
-            if 'adjustments' in decision:
-                print(json.dumps(decision['adjustments'],ensure_ascii=False),flush=True)
             if output:
                 row = dict(seed=args.seed, bots=args.bots, model=args.model or "mock", step=label, pack=pack, **decision)
                 if 'structure' in state:
                     row['structure'] = state['structure']
-                if use_adjustments:
-                    row['conditional'] = state['conditional']
-                if with_roles:
-                    row['archetypes'] = state['archetypes']
-                if args.set_prior:
-                    row['set_prior'] = state['set_prior']
-                if args.card_metrics:
-                    row.update(card_metrics=args.card_metrics,min_samples=args.min_samples,
-                               references={c['id']:c.get('card_reference') for c in state['pack']})
                 print(json.dumps(row, ensure_ascii=False), file=output, flush=True)
         proc.stdin.close()
         if proc.wait():
@@ -153,11 +119,6 @@ if __name__ == "__main__":
     parser.add_argument("--bots", choices=["alsa-color", "alsa", "first"], default="alsa-color")
     parser.add_argument("--picks", type=int, default=1)
     parser.add_argument("--log", type=Path)
-    parser.add_argument('--set-prior', action='store_true', help='Include TRK mechanic and combo context')
-    parser.add_argument('--conditional',action='store_true',help='Request qualitative LLM interaction adjustments')
-    fit.review_option(parser)
-    archetypes.options(parser)
-    card_metrics.options(parser)
     args = parser.parse_args()
     if bool(args.model) != bool(args.endpoint) or not 1 <= args.picks <= 42 or not 0 <= args.seed < 2**64:
         parser.error("Use --mock or --endpoint URL --model NAME, 1..42 picks and a u64 seed")

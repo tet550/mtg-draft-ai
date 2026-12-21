@@ -8,7 +8,7 @@ from pathlib import Path
 
 import archetypes as ar
 import type_values as tv
-from benchmark_tempo import SHA256
+from archetypes import SHA256
 from trk_cards import NAMES
 
 TRAD = 'f03deb6e08e5a4b400d7a4bc4ce9c6b8e52c48ee0249049689bef494eca3898a'
@@ -123,21 +123,6 @@ def interval(change,n):
     return np.quantile(change[idx].sum(axis=1)/n[idx].sum(axis=1),[.025,.975])
 
 
-def relative_predictions(events):
-    """Apply the same frozen groups and fallback as the Rust picker."""
-    import numpy as np
-    common,*lines = (tv.DATA/'pick_relative.txt').read_text().splitlines()
-    groups = {(c,k):list(map(float,stats)) for c,k,*stats in (line.split() for line in lines)}
-    result = []
-    for event in ('ContenderDraft','TradDraft'):
-        for color,deck,w,n in events[event]:
-            _,plan = classify(color,deck)
-            _,p,mu,sd,_,slope = groups.get((color,plan or 'none'),groups[color,'*'])
-            z = (features(color,deck)[-3]-mu)/sd
-            result.append([p*(1+float(common)*z),p*(1+slope*z)])
-    return np.clip(np.array(result).T,0,1)
-
-
 def run(events):
     import numpy as np
     arrays = {k:np.array([features(c,d)+[w,n] for c,d,w,n in rows]) for k,rows in events.items()}
@@ -161,15 +146,6 @@ def run(events):
                     print('Brier delta',round(float(b[0]-a[0]),8),
                           'CI',interval(b[-1]-a[-1],n),
                           'mean abs shift pp',round(float(abs(p-prob).mean()*100),4))
-
-    common,shrunk = relative_predictions(events)
-    print('Combined relative models: Brier, MAE pp, Pearson, Spearman')
-    losses = []
-    for name,prob in [('common',common),('shrunk',shrunk)]:
-        result = metrics(w,n,prob)
-        print(name,*[round(float(v),7) for v in result[:4]])
-        losses.append(result[-1])
-    print('Shrunk minus common Brier CI',interval(losses[1]-losses[0],n))
 
 
 if __name__=='__main__':
