@@ -114,6 +114,21 @@ impl Card {
     }
 }
 
+/// Exact per-copy sampling weights, conditioned only on the visible pool.
+pub fn replay_weights(pool: &[CardId], pack: &[CardId]) -> (Vec<usize>, Vec<usize>) {
+    let mut state = Pool::default();
+    for &id in pool {
+        state.add(&CARDS[id as usize]);
+    }
+    let factors = state.factors(pool.len());
+    let weights = |f: &[usize; 5]| {
+        pack.iter()
+            .map(|&id| CARDS[id as usize].weight(f))
+            .collect()
+    };
+    (weights(&[16; 5]), weights(&factors))
+}
+
 pub struct Bots {
     policy: Policy,
     pools: [Pool; SEATS],

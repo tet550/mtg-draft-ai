@@ -407,12 +407,24 @@ pub fn recommend(
     method: Scoring,
     seed: u64,
     count: usize,
+    compare: bool,
     input: impl std::io::BufRead,
 ) -> Result<(), String> {
     let samples = continuations(seed, count);
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
         let (i, values) = choose(method, &pack, &pool, &samples);
+        if compare {
+            let (alsa, color) = crate::bot::replay_weights(&pool, &pack);
+            let (j, v) = choose(Scoring::Shrunk, &pack, &pool, &samples);
+            println!(
+                "{{\"alsa\":{alsa:?},\"color\":{color:?},\"original\":{},\"shrink\":{},\"values\":{:?}}}",
+                pack[i],
+                pack[j],
+                &v[..pack.len()]
+            );
+            continue;
+        }
         println!(
             "{{\"card_id\":{},\"index\":{},\"projections\":{:?}}}",
             pack[i],

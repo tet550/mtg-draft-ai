@@ -425,3 +425,15 @@ target/release/draft-cli trk-max-eval 0 1000 8
 target/release/draft-cli trk-max-eval --common 0 1000 8
 target/release/draft-cli trk-max-eval --shrink 0 1000 8
 ```
+
+### 実際のピックとの比較
+
+[ContenderDraft 1,202件の比較と7勝例](data/trk/pick_replay.md)。17Lands の同一スナップショットから PremierDraft で集計した Bot を ContenderDraft で比較。抽選期待は本人が選んだカードの選択確率を各手で平均した値です。最頻は毎手で最大確率のカードを選びます。本人の履歴に戻すため、Botが独自にドラフトした場合の勝率は測れません。
+
+```sh
+# data/raw/trk.csv.gz と data/cache/trk_cards.json は import_trk.py と trk_cards.py で準備
+cargo build --release --locked
+python3 scripts/benchmark_picks.py data/raw/trk.csv.gz
+```
+
+単発比較は `trk-compare-pick <seed> [samples]` に `trk-max-pick` と同じ入力を渡します。各行のJSONは提示順の抽選重み（alsa、color）、従来方式と縮小方式の推奨ID（original、shrink）、縮小方式の候補別予測値（values）を返します。
