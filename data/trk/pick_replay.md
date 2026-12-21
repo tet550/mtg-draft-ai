@@ -6,33 +6,33 @@
 
 | 範囲 | 手数 | ALSA抽選期待 | ＋色抽選期待 | ALSA最頻 | ＋色最頻 | 従来最大化 | 縮小最大化 | ＋色最頻と縮小の相違率 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 全体 | 46878 | 29.34% | 39.79% | 39.18% | 51.58% | 37.37% | 37.53% | 52.59% |
-| Pack 1 | 15626 | 30.11% | 35.33% | 41.70% | 49.99% | 32.58% | 33.36% | 57.27% |
-| P1P1 | 1202 | 29.21% | 29.21% | 57.07% | 57.07% | 29.70% | 30.20% | 64.39% |
-| 縮小に点差あり | 40422 | 26.43% | 37.24% | 36.79% | 49.25% | 35.10% | 34.88% | 55.45% |
-| 本人が常にメイン採用 | 29596 | 25.22% | 36.74% | 36.62% | 50.02% | 34.21% | 34.28% | 55.24% |
-| 縮小の全候補が同点 | 6456 | 47.58% | 55.75% | 54.09% | 66.17% | 51.56% | 54.09% | 34.68% |
-| Pack 2 | 15626 | 29.39% | 42.03% | 38.64% | 52.46% | 37.43% | 37.51% | 55.69% |
-| Pack 3 | 15626 | 28.53% | 42.01% | 37.19% | 52.30% | 42.09% | 41.72% | 44.80% |
-| P1P1 縮小のみ黒・赤・黒赤 | 422 | 27.66% | 27.66% | 54.03% | 54.03% | 23.70% | 11.61% | 100.00% |
-| 7勝 | 6669 | 30.24% | 40.43% | 40.22% | 51.96% | 38.10% | 38.36% | 51.69% |
-| P1P1 ＋色のみ黒・赤・黒赤 | 54 | 27.53% | 27.53% | 62.96% | 62.96% | 16.67% | 5.56% | 100.00% |
+| 全体 | 46878 | 29.34% | 39.31% | 39.18% | 51.50% | 37.32% | 37.44% | 55.08% |
+| Pack 1 | 15626 | 30.11% | 36.94% | 41.70% | 50.90% | 32.50% | 33.55% | 59.02% |
+| P1P1 | 1202 | 29.21% | 29.21% | 57.07% | 57.07% | 28.70% | 29.70% | 65.06% |
+| 縮小に点差あり | 40345 | 26.46% | 36.62% | 36.86% | 49.03% | 35.11% | 34.84% | 58.45% |
+| 本人が常にメイン採用 | 29596 | 25.22% | 35.94% | 36.62% | 49.68% | 34.21% | 34.22% | 58.22% |
+| 縮小の全候補が同点 | 6533 | 47.13% | 55.90% | 53.50% | 66.75% | 50.97% | 53.50% | 34.24% |
+| Pack 2 | 15626 | 29.39% | 40.59% | 38.64% | 51.88% | 36.93% | 37.18% | 57.83% |
+| Pack 3 | 15626 | 28.53% | 40.39% | 37.19% | 51.72% | 42.53% | 41.60% | 48.39% |
+| P1P1 縮小のみ黒・赤・黒赤 | 421 | 27.24% | 27.24% | 52.97% | 52.97% | 23.04% | 11.40% | 100.00% |
+| 7勝 | 6669 | 30.24% | 40.07% | 40.22% | 52.30% | 37.59% | 37.83% | 54.55% |
+| P1P1 ＋色のみ黒・赤・黒赤 | 62 | 27.96% | 27.96% | 62.90% | 62.90% | 12.90% | 4.84% | 100.00% |
 
 ## ＋色最頻と縮小が分かれた手での本人の選択
 
 | 範囲 | 手数 | ＋色最頻 | 縮小 | その他 |
 |---|---:|---:|---:|---:|
-| 全体 | 24651 | 10788 | 4200 | 9663 |
-| Pack 1 | 8949 | 3956 | 1358 | 3635 |
-| P1P1 | 774 | 416 | 93 | 265 |
-| 縮小に点差あり | 22412 | 9544 | 3736 | 9132 |
-| 本人が常にメイン採用 | 16349 | 7148 | 2488 | 6713 |
-| 縮小の全候補が同点 | 2239 | 1244 | 464 | 531 |
-| Pack 2 | 8702 | 3829 | 1493 | 3380 |
-| Pack 3 | 7000 | 3003 | 1349 | 2648 |
-| P1P1 縮小のみ黒・赤・黒赤 | 422 | 228 | 49 | 145 |
-| 7勝 | 3447 | 1505 | 598 | 1344 |
-| P1P1 ＋色のみ黒・赤・黒赤 | 54 | 34 | 3 | 17 |
+| 全体 | 25820 | 11128 | 4538 | 10154 |
+| Pack 1 | 9222 | 4112 | 1400 | 3710 |
+| P1P1 | 782 | 418 | 89 | 275 |
+| 縮小に点差あり | 23583 | 9845 | 4121 | 9617 |
+| 本人が常にメイン採用 | 17230 | 7353 | 2779 | 7098 |
+| 縮小の全候補が同点 | 2237 | 1283 | 417 | 537 |
+| Pack 2 | 9037 | 3898 | 1602 | 3537 |
+| Pack 3 | 7561 | 3118 | 1536 | 2907 |
+| P1P1 縮小のみ黒・赤・黒赤 | 421 | 223 | 48 | 150 |
+| 7勝 | 3638 | 1608 | 643 | 1387 |
+| P1P1 ＋色のみ黒・赤・黒赤 | 62 | 39 | 3 | 20 |
 
 ## P1P1 の色別選択数（土地はその他）
 
@@ -40,8 +40,8 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 人間 | 123 | 127 | 184 | 279 | 256 | 47 | 186 |
 | ALSA＋色 | 184 | 89 | 260 | 233 | 255 | 32 | 149 |
-| 従来 | 237 | 14 | 149 | 458 | 117 | 40 | 187 |
-| 縮小 | 10 | 21 | 362 | 453 | 139 | 78 | 139 |
+| 従来 | 266 | 16 | 125 | 456 | 120 | 42 | 177 |
+| 縮小 | 14 | 22 | 356 | 451 | 149 | 77 | 133 |
 
 ## 収録順で最初の7勝例
 
@@ -56,11 +56,11 @@
 | P1P5 | Vulcan | Pattern Buffer Preservation | Dominion Supervisor |
 | P1P6 | The Traveler | Munitions Enthusiast | Munitions Enthusiast |
 | P1P7 | Earth, Sector 001 | Munitions Enthusiast | Munitions Enthusiast |
-| P1P8 | Emergency Holographic Crew | Sarcophagus, Ship of the Dead | Stray from History |
+| P1P8 | Emergency Holographic Crew | Sarcophagus, Ship of the Dead | Sarcophagus, Ship of the Dead |
 | P1P9 | Dominion Assault Force | Dominion Assault Force | Dominion Assault Force |
-| P1P10 | Command Decision | Relentless Drednok | Battle-Scarred Survivalist |
+| P1P10 | Command Decision | Relentless Drednok | Reckless Impulse |
 | P1P11 | Those Old Scientists | Pet Sehlat | Perils of the Past |
-| P1P12 | Orion | Orion | Guidance Failure |
+| P1P12 | Orion | Orion | Orion |
 | P1P13 | Test of Courage | Test of Courage | Test of Courage |
 | P2P1 | Xenobotanist | Xenobotanist | Data, New Life |
 | P2P2 | Humpback Whales | Xindi Surveyors | Xindi Surveyors |
@@ -69,18 +69,18 @@
 | P2P5 | Hoshi Sato, Exolinguist | Hoshi Sato, Exolinguist | Hoshi Sato, Exolinguist |
 | P2P6 | H.M.S. Bounty, Unlikely Timeship | H.M.S. Bounty, Unlikely Timeship | Dominion Assault Force |
 | P2P7 | Ferenginar | Humpback Whales | Humpback Whales |
-| P2P8 | D'Vana Tendi, Optimistic Ensign | D'Vana Tendi, Optimistic Ensign | D'Vana Tendi, Optimistic Ensign |
-| P2P9 | Guidance Failure | Guidance Failure | Guidance Failure |
-| P2P10 | Warp Core | Test of Courage | Shuttle Ace |
+| P2P8 | D'Vana Tendi, Optimistic Ensign | Humpback Whales | D'Vana Tendi, Optimistic Ensign |
+| P2P9 | Guidance Failure | Seven of Nine | Guidance Failure |
+| P2P10 | Warp Core | Test of Courage | Erica Ortegas, Plucky Pilot |
 | P2P11 | Federation Probe | Federation Probe | Pattern Buffer Preservation |
-| P2P12 | Emergency Holographic Crew | Rules of Acquisition | Emergency Holographic Crew |
+| P2P12 | Emergency Holographic Crew | Rules of Acquisition | Rules of Acquisition |
 | P2P13 | Emergency Holographic Crew | Emergency Holographic Crew | Emergency Holographic Crew |
-| P3P1 | Andoria | Test of Priorities | Dominion Assault Force |
-| P3P2 | Plasma Cascade | D-7 Battle Cruiser | Dominion Supervisor |
+| P3P1 | Andoria | The Duras Sisters | Dominion Assault Force |
+| P3P2 | Plasma Cascade | Zero, Incorporeal Sensate | Dominion Supervisor |
 | P3P3 | U.S.S. Voyager, Lone Wanderer | Seven of Nine, Unassimilated | U.S.S. Voyager, Lone Wanderer |
-| P3P4 | Energize | Cleveland Booker, Empath | Cleveland Booker, Empath |
+| P3P4 | Energize | Culber and Stamets, Star-Crossed | Cleveland Booker, Empath |
 | P3P5 | Warp Speed | Cold-Blooded Crew | Cold-Blooded Crew |
-| P3P6 | All Good Things . . . | All Good Things . . . | All Good Things . . . |
+| P3P6 | All Good Things . . . | The Duras Sisters | All Good Things . . . |
 | P3P7 | Romulus | Dominion Supervisor | Dominion Supervisor |
 | P3P8 | Astute Terraformer | Jake Sisko, War Correspondent | Melkotian Adjudicator |
 | P3P9 | Sacred Foundry | Dominion Assault Force | Dominion Assault Force |

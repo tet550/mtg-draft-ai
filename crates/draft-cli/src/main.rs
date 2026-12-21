@@ -12,6 +12,17 @@ use std::{hint::black_box, time::Instant};
 
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|s| s == "trk-wheel") {
+        args.next();
+        if args.next().is_some() {
+            usage()
+        }
+        if let Err(e) = bot::wheel(std::io::stdin().lock(), std::io::stdout().lock()) {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if args.peek().is_some_and(|s| {
         matches!(
             s.as_str(),
@@ -209,7 +220,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk-compare-pick <seed> [samples] | draft-cli trk-max-pick [--common|--shrink] <seed> [samples] | draft-cli trk-max [--common|--shrink] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+        "Usage: draft-cli trk-wheel | draft-cli trk-compare-pick <seed> [samples] | draft-cli trk-max-pick [--common|--shrink] <seed> [samples] | draft-cli trk-max [--common|--shrink] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
     );
     std::process::exit(2);
 }

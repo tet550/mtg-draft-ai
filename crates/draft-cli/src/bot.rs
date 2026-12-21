@@ -80,7 +80,9 @@ impl Pool {
             second = second.max(best.min(value));
             best = best.max(value);
         }
-        let phase = step.min(14);
+        // Reach 13/14 of the original preference after eight picks, rounded
+        // to the nearest integer. Pool evidence can still limit each color.
+        let phase = (step.min(8) * 13 + 4) / 8;
         self.0.map(|value| {
             if value > 0 && value >= second {
                 let gain = if value == best { 48 } else { 32 };
@@ -96,21 +98,13 @@ impl Pool {
 
 impl Card {
     fn weight(&self, factors: &[usize; 5]) -> usize {
-        if self.mask == 0 {
-            return self.base * 16;
-        }
-        let mut bits = self.mask;
-        let mut fit = if self.hybrid { 0 } else { usize::MAX };
-        while bits != 0 {
-            let factor = factors[bits.trailing_zeros() as usize];
-            fit = if self.hybrid {
-                fit.max(factor)
-            } else {
-                fit.min(factor)
-            };
-            bits &= bits - 1;
-        }
-        self.base * fit
+        // ALSA already reflects the demand for gold and hybrid cards.
+        let factor = if self.mask.is_power_of_two() {
+            factors[self.mask.trailing_zeros() as usize]
+        } else {
+            16
+        };
+        self.base * factor
     }
 }
 
@@ -194,8 +188,11 @@ mod tests {
     fn color_commitment_and_costs() {
         let pool = Pool([80, 60, 10, 0, 0]);
         assert_eq!(pool.factors(0), [16; 5]);
-        let factors = pool.factors(14);
-        assert_eq!(factors, [64, 48, 2, 2, 2]);
+        assert_eq!(pool.factors(4), [40, 32, 9, 9, 9]);
+        let factors = pool.factors(8);
+        assert_eq!(factors, [60, 45, 3, 3, 3]);
+        assert_eq!(pool.factors(41), factors);
+        assert_eq!(Pool([80, 2, 0, 0, 0]).factors(8), [60, 20, 14, 14, 14]);
         let mut card = Card {
             alsa: 1_000_000,
             base: 1,
@@ -203,9 +200,14 @@ mod tests {
             mask: 5,
             hybrid: false,
         };
-        assert_eq!(card.weight(&factors), 2);
+        assert_eq!(card.weight(&factors), 16);
         card.hybrid = true;
-        assert_eq!(card.weight(&factors), 64);
+        assert_eq!(card.weight(&factors), 16);
+        card.hybrid = false;
+        card.mask = 1;
+        assert_eq!(card.weight(&factors), 60);
+        card.mask = 4;
+        assert_eq!(card.weight(&factors), 3);
         card.mask = 0;
         assert_eq!(card.weight(&factors), 16);
         assert_eq!(Pool([50, 0, 0, 0, 0]).factors(14)[1], 16);
@@ -263,4 +265,60 @@ mod comparison {
         println!("Top two share of monocolor picks (alsa, alsa-color): {shares:?}");
         assert!(shares[1] > shares[0]);
     }
+}
+
+/// One row per opening: zero-based round, human pick, then fourteen card IDs.
+/// Simulate prior rounds for the opponents, then force just this first pick.
+pub fn wheel(input: impl std::io::BufRead, mut output: impl std::io::Write) -> std::io::Result<()> {
+    for (i, line) in input.lines().enumerate() {
+        let invalid = || {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("Invalid opening on line {}", i + 1),
+            )
+        };
+        let fields = line?
+            .split_whitespace()
+            .map(str::parse::<CardId>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| invalid())?;
+        if fields.len() != 16
+            || fields[0] >= 3
+            || fields[2..].iter().any(|&id| id as usize >= CARDS.len())
+        {
+            return Err(invalid());
+        }
+        let round = fields[0] as usize;
+        let index = fields[2..]
+            .iter()
+            .position(|&id| id == fields[1])
+            .ok_or_else(invalid)?;
+        for k in 0..32 {
+            let seed = (i * 32 + k) as u64;
+            let mut pod = Sampler(seed).pod();
+            pod[round][0].copy_from_slice(&fields[2..]);
+            let mut draft = Draft::new(pod);
+            let mut bots = Bots::new(seed, Policy::Color);
+            for _ in 0..14 * round {
+                bots.advance(&mut draft, None);
+            }
+            bots.advance(&mut draft, Some(index));
+            for _ in 1..SEATS {
+                bots.advance(&mut draft, None);
+            }
+            writeln!(output, "{:?}", draft.pack(0).unwrap())?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn wheel_returns_six_and_checks_pick() {
+    let row = b"2 1 1 2 2 2 2 2 2 2 2 2 2 2 2 2\n";
+    let mut out = Vec::new();
+    wheel(&row[..], &mut out).unwrap();
+    assert_eq!(out, b"[2, 2, 2, 2, 2, 2]\n".repeat(32));
+    let mut bad = *row;
+    bad[2] = b'3';
+    assert!(wheel(&bad[..], std::io::sink()).is_err());
 }

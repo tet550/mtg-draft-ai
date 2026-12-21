@@ -575,7 +575,7 @@ mod tests {
         let pool = draft(Scoring::Original, 42, &samples, false);
         assert_eq!(pool, draft(Scoring::Original, 42, &samples, false));
         let d = build(Scoring::Original, &pool).unwrap();
-        assert!((d.value - 0.66208).abs() < 0.00001);
+        assert!((d.value - 0.63204).abs() < 0.00001);
         assert!(d.mana >= 6.5);
         let mut unused = pool.to_vec();
         for id in d.deck.spells {

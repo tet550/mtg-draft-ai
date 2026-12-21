@@ -114,9 +114,9 @@ mod tests {
     fn real_pool_curve_and_inventory() {
         let all = pools(&mut Sampler(42), 42);
         let (base, best) = build_deck(&all[0]).unwrap();
-        assert_eq!(base.stats.curve, [3, 2, 10, 4, 2, 2]);
-        assert_eq!(best.stats.early, 4);
-        assert_eq!(best.stats.lands(), [9, 8]);
+        assert_eq!(base.stats.curve, [5, 5, 6, 4, 1, 2]);
+        assert_eq!(best.stats.early, 5);
+        assert_eq!(best.stats.lands(), [10, 7]);
         for pool in all {
             let (base, best) = build_deck(&pool).unwrap();
             for deck in [base, best] {
