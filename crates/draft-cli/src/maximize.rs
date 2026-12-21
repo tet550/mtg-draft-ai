@@ -1,4 +1,5 @@
 //! Seat zero maximizes estimated deck value over independent continuations.
+pub mod audit;
 use crate::{
     bot::{Bots, CARDS, Policy},
     deck::{self, Deck, INFO},

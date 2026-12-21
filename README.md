@@ -461,3 +461,12 @@ python3 scripts/calibrate_pick.py data/raw/game_data_public.TRK.PremierDraftComb
 ```
 
 テーブルはビルドに埋め込まれます。再生成後にビルドしてください。
+
+### 100%校正時の取りこぼし検証
+
+`trk-audit` は取得した42枚からの厳密な構築と現行構築を比較します。`--swaps` は他席も再生するピック変更と色固定方針を追加します。[検証結果・出力の読み方](data/trk/pick_audit.md)
+
+```sh
+cargo run --release --locked -p draft-cli -- trk-audit 0 1000 8
+cargo run --release --locked -p draft-cli -- trk-audit --swaps 495 1 8
+```

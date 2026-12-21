@@ -12,6 +12,34 @@ use std::{hint::black_box, time::Instant};
 
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|s| s == "trk-audit") {
+        args.next();
+        let picks = args.peek().is_some_and(|s| s == "--swaps");
+        if picks {
+            args.next();
+        }
+        let seed = args
+            .next()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or_else(|| usage());
+        let pods = args
+            .next()
+            .and_then(|s| s.parse().ok())
+            .filter(|&x| x > 0)
+            .unwrap_or_else(|| usage());
+        let samples = args
+            .next()
+            .unwrap_or_else(|| "8".into())
+            .parse()
+            .ok()
+            .filter(|v| (1..=128).contains(v))
+            .unwrap_or_else(|| usage());
+        if args.next().is_some() {
+            usage()
+        }
+        maximize::audit::run(seed, pods, samples, picks);
+        return;
+    }
     if args.peek().is_some_and(|s| s == "trk-wheel") {
         args.next();
         if args.next().is_some() {
@@ -232,7 +260,7 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk-wheel | draft-cli trk-compare-pick <seed> [samples] | draft-cli trk-max-pick [--common|--shrink|--residual|--calibrated|--calibrated-half] <seed> [samples] | draft-cli trk-max [--common|--shrink|--residual|--calibrated|--calibrated-half] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink|--residual|--calibrated|--calibrated-half] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
+        "Usage: draft-cli trk-audit [--swaps] <seed> <pods> [samples] | draft-cli trk-wheel | draft-cli trk-compare-pick <seed> [samples] | draft-cli trk-max-pick [--common|--shrink|--residual|--calibrated|--calibrated-half] <seed> [samples] | draft-cli trk-max [--common|--shrink|--residual|--calibrated|--calibrated-half] <seed> [samples] | draft-cli trk-max-eval [--common|--shrink|--residual|--calibrated|--calibrated-half] <seed> <pods> [samples] | draft-cli trk-combat <seed> <trials> | draft-cli trk-tempo <seed> <trials> | draft-cli trk-deck <seed> <seat> | draft-cli trk-eval <seed> <pods> | draft-cli [pods] | draft-cli trk <seed> [pods] | draft-cli trk-agent <seed> [policy] | draft-cli trk-bot <seed> <pods> [policy]\npolicy: alsa-color (default), alsa, first"
     );
     std::process::exit(2);
 }
