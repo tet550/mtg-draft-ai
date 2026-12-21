@@ -7,6 +7,53 @@ use crate::{
 };
 use draft_core::{CardId, Draft};
 use std::sync::LazyLock;
+mod projection;
+use projection::Projected;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Search {
+    Legacy,
+    Ranked,
+    Swap,
+    Local,
+}
+impl Search {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "legacy" => Some(Self::Legacy),
+            "ranked" => Some(Self::Ranked),
+            "swap" => Some(Self::Swap),
+            "local" => Some(Self::Local),
+            _ => None,
+        }
+    }
+    fn key(self, id: CardId, p: usize) -> (i32, i32, CardId) {
+        let (grade, alsa, id) = rank(id, p, P);
+        if self == Self::Legacy {
+            return (grade, alsa, id);
+        }
+        (PICK_KEYS[id as usize][p], alsa, id)
+    }
+}
+// Per-card logit contribution before a main strategy is known. Scale to a
+// fixed-point sort key, keeping ALSA and card id as deterministic tie breaks.
+static PICK_KEYS: LazyLock<Vec<[i32; 10]>> = LazyLock::new(|| {
+    let model = &*MODEL;
+    model
+        .cards
+        .iter()
+        .enumerate()
+        .map(|(id, c)| {
+            let excess = INFO[id].mv.clamp(3, 6) - 3;
+            c.grade[P].map(|g| {
+                (-1e7
+                    * (model.weights[10 + P] * f64::from(g) / 46.
+                        + model.weights[11 + P] * excess as f64))
+                    .round() as i32
+            })
+        })
+        .collect()
+});
 
 const P: usize = 13;
 const PAIRS: [[usize; 2]; 10] = [
@@ -124,6 +171,21 @@ fn score(list: &[CardId], pair: usize) -> (f64, usize) {
             }
         }
     }
+    let (logit, plan) = strategy(model, pair, source, payoff, types);
+    // Missing spells occupy zero-value slots; never emit an incomplete deck.
+    let sum: u32 = list
+        .iter()
+        .map(|&id| model.cards[id as usize].grade[plan][pair] as u32)
+        .sum();
+    (probability(model, logit, sum, excess), plan)
+}
+fn strategy(
+    model: &Model,
+    pair: usize,
+    mut source: [u8; P],
+    payoff: [u8; P],
+    types: u128,
+) -> (f64, usize) {
     let mut logit = model.weights[pair];
     let mut plan = P;
     let mut best = None;
@@ -141,20 +203,18 @@ fn score(list: &[CardId], pair: usize) -> (f64, usize) {
             }
         }
     }
-    // Missing spells occupy zero-value slots; never emit an incomplete deck.
-    let sum: u32 = list
-        .iter()
-        .map(|&id| model.cards[id as usize].grade[plan][pair] as u32)
-        .sum();
+    (logit, plan)
+}
+fn probability(model: &Model, mut logit: f64, sum: u32, excess: usize) -> f64 {
     let avg = sum as f64 / 46.;
     logit += model.weights[10 + P] * (avg - 3.) + model.weights[11 + P] * excess as f64;
-    (1. / (1. + (-logit).exp()), plan)
+    1. / (1. + (-logit).exp())
 }
 
 // Each continuation is an independent pod, never a clone of the active pod.
 // Replay identical openings for each pair, removing picks before packs wheel.
 type Future = [[Option<CardId>; 42]; 10];
-fn future(seed: u64) -> Future {
+fn future(search: Search, seed: u64) -> Future {
     let mut result = [[None; 42]; 10];
     for (p, &pair) in PAIRS.iter().enumerate() {
         let mut draft = Draft::new(Sampler(seed).pod());
@@ -163,7 +223,7 @@ fn future(seed: u64) -> Future {
             let pack = draft.pack(0).unwrap();
             let index = (0..pack.len())
                 .filter(|&i| deck::eligible(pack[i], pair))
-                .min_by_key(|&i| rank(pack[i], p, P));
+                .min_by_key(|&i| search.key(pack[i], p));
             *slot = index.map(|i| pack[i]);
             bots.advance(&mut draft, index);
         }
@@ -172,7 +232,7 @@ fn future(seed: u64) -> Future {
 }
 
 /// Mean best projected deck value after taking each card in the pack.
-fn project(pack: &[CardId], pool: &[CardId], samples: &[Future]) -> [f64; 14] {
+fn project(search: Search, pack: &[CardId], pool: &[CardId], samples: &[Future]) -> [f64; 14] {
     let mut projections = [0.; 14];
     for sample in samples {
         let mut best = [0f64; 14];
@@ -183,7 +243,19 @@ fn project(pack: &[CardId], pool: &[CardId], samples: &[Future]) -> [f64; 14] {
                 .filter(|&id| deck::eligible(id, pair))
                 .chain(sample[p][pool.len() + 1..].iter().flatten().copied())
                 .collect();
-            list.sort_unstable_by_key(|&id| rank(id, p, P));
+            list.sort_unstable_by_key(|&id| search.key(id, p));
+            if matches!(search, Search::Swap | Search::Local) && list.len() >= 23 {
+                let state = Projected::prepare(&mut list, p, search == Search::Local);
+                for (i, &id) in pack.iter().enumerate() {
+                    let value = if deck::eligible(id, pair) {
+                        state.upgrade(id).0
+                    } else {
+                        state.base
+                    };
+                    best[i] = best[i].max(value);
+                }
+                continue;
+            }
             list.truncate(23);
             let base = score(&list, p).0;
             for (i, &id) in pack.iter().enumerate() {
@@ -212,8 +284,13 @@ fn project(pack: &[CardId], pool: &[CardId], samples: &[Future]) -> [f64; 14] {
 }
 
 /// Highest projection, ties broken by the lower ALSA.
-fn choose(pack: &[CardId], pool: &[CardId], samples: &[Future]) -> (usize, [f64; 14]) {
-    let values = project(pack, pool, samples);
+fn choose(
+    search: Search,
+    pack: &[CardId],
+    pool: &[CardId],
+    samples: &[Future],
+) -> (usize, [f64; 14]) {
+    let values = project(search, pack, pool, samples);
     let i = (0..pack.len())
         .min_by(|&a, &b| {
             values[b].total_cmp(&values[a]).then_with(|| {
@@ -300,7 +377,7 @@ fn build(pool: &[CardId; 42]) -> Option<ResultDeck> {
     None
 }
 
-fn draft(seed: u64, samples: &[Future], verbose: bool) -> [CardId; 42] {
+fn draft(search: Search, seed: u64, samples: &[Future], verbose: bool) -> [CardId; 42] {
     let mut draft = Draft::new(Sampler(seed).pod());
     let mut bots = Bots::new(seed, Policy::Color);
     let mut pool = [0; 42];
@@ -309,7 +386,7 @@ fn draft(seed: u64, samples: &[Future], verbose: bool) -> [CardId; 42] {
             None
         } else {
             let pack = draft.pack(0).unwrap();
-            let (i, value) = choose(pack, &pool[..step], samples);
+            let (i, value) = choose(search, pack, &pool[..step], samples);
             if verbose {
                 println!(
                     "P{}P{} [{:3}] {} projection={:.4}",
@@ -327,10 +404,10 @@ fn draft(seed: u64, samples: &[Future], verbose: bool) -> [CardId; 42] {
     pool
 }
 
-fn continuations(seed: u64, count: usize) -> Vec<Future> {
+fn continuations(search: Search, seed: u64, count: usize) -> Vec<Future> {
     let mut rng = Sampler(seed ^ 0x2934971c807ab54e);
     (0..count)
-        .map(|_| future(rng.index(usize::MAX) as u64))
+        .map(|_| future(search, rng.index(usize::MAX) as u64))
         .collect()
 }
 
@@ -353,11 +430,16 @@ fn observation(line: &str) -> Result<(Vec<CardId>, Vec<CardId>), String> {
     Ok((pool, pack))
 }
 
-pub fn recommend(seed: u64, count: usize, input: impl std::io::BufRead) -> Result<(), String> {
-    let samples = continuations(seed, count);
+pub fn recommend(
+    search: Search,
+    seed: u64,
+    count: usize,
+    input: impl std::io::BufRead,
+) -> Result<(), String> {
+    let samples = continuations(search, seed, count);
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
-        let (i, values) = choose(&pack, &pool, &samples);
+        let (i, values) = choose(search, &pack, &pool, &samples);
         println!(
             "{{\"card_id\":{},\"index\":{},\"projections\":{:?}}}",
             pack[i],
@@ -368,7 +450,7 @@ pub fn recommend(seed: u64, count: usize, input: impl std::io::BufRead) -> Resul
     Ok(())
 }
 
-pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
+pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
     let mut all_colors = [0u32; 10];
     let mut all_plans = [[0u32; P + 1]; 10];
     let mut valid = [0; 2];
@@ -379,8 +461,8 @@ pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
     let mut alsa = [0.; 2];
     for i in 0..pods {
         let s = seed.wrapping_add(i as u64);
-        let futures = continuations(s, samples);
-        let opt = build(&draft(s, &futures, !bench));
+        let futures = continuations(search, s, samples);
+        let opt = build(&draft(search, s, &futures, !bench));
         if !bench {
             if let Some(r) = opt {
                 let plan = MODEL.plans.get(r.plan).map_or("all", |k| k.name);
@@ -398,7 +480,7 @@ pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
             all_colors[d.pair] += 1;
             all_plans[d.pair][d.plan] += 1;
         }
-        let base = build(&draft(s, &[], false));
+        let base = build(&draft(search, s, &[], false));
         valid[0] += u32::from(base.is_some());
         valid[1] += u32::from(opt.is_some());
         if let (Some(a), Some(b)) = (base, opt) {
@@ -449,6 +531,19 @@ pub fn run(seed: u64, pods: u32, samples: usize, bench: bool) {
     }
 }
 
+pub fn compare(start: u64, pods: u32, count: usize, search: Search) {
+    println!("seed,search,value,pair,mana,micros");
+    for n in 0..pods {
+        let seed = start.wrapping_add(n as u64);
+        let time = std::time::Instant::now();
+        let samples = continuations(search, seed, count);
+        let result = build(&draft(search, seed, &samples, false));
+        let elapsed = time.elapsed().as_micros();
+        let (v, p, m) = result.map_or((-1., "-", 0.), |r| (r.value, MODEL.pairs[r.pair], r.mana));
+        println!("{seed},{search:?},{v},{p},{m},{elapsed}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,9 +557,9 @@ mod tests {
 
     #[test]
     fn same_seed_and_legal_build() {
-        let samples = continuations(42, 8);
-        let pool = draft(42, &samples, false);
-        assert_eq!(pool, draft(42, &samples, false));
+        let samples = continuations(Search::Legacy, 42, 8);
+        let pool = draft(Search::Legacy, 42, &samples, false);
+        assert_eq!(pool, draft(Search::Legacy, 42, &samples, false));
         let d = build(&pool).unwrap();
         assert!((d.value - 0.64868).abs() < 0.00001);
         assert!(d.mana >= 6.5);
@@ -475,5 +570,29 @@ mod tests {
         }
         assert_eq!(d.deck.stats.lands().iter().sum::<i32>(), 17);
         assert!(build(&[147; 42]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    #[test]
+    fn shared_futures_and_monotone_upgrade() {
+        let f = continuations(Search::Ranked, 1, 2);
+        let pack = Sampler(1).pod()[0][0];
+        for method in [Search::Swap, Search::Local] {
+            assert_eq!(f, continuations(method, 1, 2));
+            let short = [[[None; 42]; 10]];
+            assert_eq!(
+                project(method, &pack, &[], &short),
+                project(Search::Ranked, &pack, &[], &short)
+            );
+            let (i, v) = choose(method, &pack, &[], &f);
+            assert!(i < pack.len());
+            assert!(v.iter().all(|x| x.is_finite()));
+        }
+        let ranked = project(Search::Ranked, &pack, &[], &f);
+        let swapped = project(Search::Swap, &pack, &[], &f);
+        assert!(ranked.iter().zip(swapped).all(|(&a, b)| a <= b));
     }
 }

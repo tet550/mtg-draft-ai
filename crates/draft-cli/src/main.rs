@@ -12,7 +12,25 @@ use std::{hint::black_box, time::Instant};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (search, args) = match args.as_slice() {
+        [cmd, "--search", s, ..]
+            if matches!(
+                *cmd,
+                "trk-max" | "trk-max-eval" | "trk-max-pick" | "trk-max-compare"
+            ) =>
+        {
+            let search = maximize::Search::parse(s).unwrap_or_else(|| usage());
+            let mut args = args;
+            args.drain(1..3);
+            (search, args)
+        }
+        _ => (maximize::Search::Local, args),
+    };
     let result = match args.as_slice() {
+        ["trk-max-compare", seed, pods, rest @ ..] if rest.len() <= 1 => {
+            maximize::compare(num(seed), positive(pods), samples(rest), search);
+            Ok(())
+        }
         ["trk", seed] => {
             trk::preview(num(seed));
             Ok(())
@@ -38,15 +56,15 @@ fn main() {
         }
         ["trk-tempo", seed, trials] => tempo::run(num(seed), positive(trials)),
         ["trk-max", seed, rest @ ..] if rest.len() <= 1 => {
-            maximize::run(num(seed), 1, samples(rest), false);
+            maximize::run(search, num(seed), 1, samples(rest), false);
             Ok(())
         }
         ["trk-max-eval", seed, pods, rest @ ..] if rest.len() <= 1 => {
-            maximize::run(num(seed), positive(pods), samples(rest), true);
+            maximize::run(search, num(seed), positive(pods), samples(rest), true);
             Ok(())
         }
         ["trk-max-pick", seed, rest @ ..] if rest.len() <= 1 => {
-            maximize::recommend(num(seed), samples(rest), std::io::stdin().lock())
+            maximize::recommend(search, num(seed), samples(rest), std::io::stdin().lock())
         }
         _ => usage(),
     };
@@ -93,7 +111,7 @@ fn samples(rest: &[&str]) -> usize {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk <seed> | trk-bot <seed> <pods> [policy] | trk-agent <seed> [policy] | trk-deck <seed> <seat> | trk-tempo <seed> <trials> | trk-max <seed> [samples] | trk-max-eval <seed> <pods> [samples] | trk-max-pick <seed> [samples]\npolicy: alsa-color (default), alsa, first\nsamples: 1..128 (default 8)"
+        "Usage: draft-cli trk <seed> | trk-bot <seed> <pods> [policy] | trk-agent <seed> [policy] | trk-deck <seed> <seat> | trk-tempo <seed> <trials> | trk-max <seed> [samples] | trk-max-eval <seed> <pods> [samples] | trk-max-pick <seed> [samples] | trk-max-compare <seed> <pods> [samples]\ntrk-max commands accept --search legacy|ranked|swap|local before seed (default local)\npolicy: alsa-color (default), alsa, first\nsamples: 1..128 (default 8)"
     );
     std::process::exit(2);
 }
