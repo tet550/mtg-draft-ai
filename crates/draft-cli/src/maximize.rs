@@ -1,5 +1,6 @@
 //! Seat zero maximizes estimated deck value over independent continuations.
 pub mod audit;
+pub mod timing;
 use crate::{
     bot::{Bots, CARDS, Policy},
     deck::{self, Deck, INFO},
@@ -357,6 +358,16 @@ impl Projection {
 }
 
 fn project(method: Scoring, pack: &[CardId], pool: &[CardId], samples: &[Future]) -> Projection {
+    project_for(method, pack, pool, samples, None)
+}
+
+fn project_for(
+    method: Scoring,
+    pack: &[CardId],
+    pool: &[CardId],
+    samples: &[Future],
+    only: Option<usize>,
+) -> Projection {
     let mut projections = [0.; 14];
     let mut skip = 0.;
 
@@ -364,6 +375,9 @@ fn project(method: Scoring, pack: &[CardId], pool: &[CardId], samples: &[Future]
         let mut best = [0f64; 14];
         let mut baseline = 0f64;
         for (p, &pair) in PAIRS.iter().enumerate() {
+            if only.is_some_and(|q| q != p) {
+                continue;
+            }
             let mut list: Vec<_> = pool
                 .iter()
                 .copied()
@@ -528,8 +542,15 @@ struct ResultDeck {
     mana: f64,
 }
 fn build(method: Scoring, pool: &[CardId; 42]) -> Option<ResultDeck> {
+    build_for(method, pool, None)
+}
+
+fn build_for(method: Scoring, pool: &[CardId; 42], only: Option<usize>) -> Option<ResultDeck> {
     let mut options = Vec::new();
     for (p, &pair) in PAIRS.iter().enumerate() {
+        if only.is_some_and(|q| q != p) {
+            continue;
+        }
         let mut list: Vec<_> = pool
             .iter()
             .copied()

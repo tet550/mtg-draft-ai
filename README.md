@@ -492,3 +492,11 @@ target/release/draft-cli trk-max --lookahead 2003 8
 echo '| 291 322 304 79 263 337 285 221 118 41 130 7 207 146' | target/release/draft-cli trk-max-pick --lookahead 2003 8
 target/release/draft-cli trk-open-eval --lookahead 2000 1000 8 > lookahead.csv
 ```
+
+### 色を固定するタイミングの検証
+
+`trk-audit --timing` は現行Botの完成色を事後に与える条件と、その時点で予測する条件を比較します。[実験条件と結果](data/trk/color_timing.md)
+
+```sh
+cargo run --release --locked -p draft-cli -- trk-audit --timing 0 1000 8 > timing.csv
+```
