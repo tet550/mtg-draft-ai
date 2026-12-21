@@ -88,7 +88,7 @@ IDは [cards.txt](data/trk/cards.txt) の0始まり。`trk-max-pick` は1手ご�
 
 ### ピック探索の切り替え
 
-各 `trk-max` 系コマンドで seed の前に `--search legacy|ranked|swap|local` を指定できます。無指定は `local` です。出力JSONの形式は共通です。[4方式の違いと2,000卓での検証結果](data/trk/projection_benchmark.md)
+各 `trk-max` 系コマンドで seed の前に `--search legacy|ranked|swap|local|curve` を指定できます。無指定は `local` です。出力JSONの形式は共通です。[4方式の違いと2,000卓での検証結果](data/trk/projection_benchmark.md)。追加の `curve` は[事前計算と検証結果](data/trk/curve_benchmark.md)を参照。
 
 ```sh
 target/release/draft-cli trk-max --search swap 42 8

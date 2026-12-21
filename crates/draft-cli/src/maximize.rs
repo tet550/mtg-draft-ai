@@ -7,6 +7,8 @@ use crate::{
 };
 use draft_core::{CardId, Draft};
 use std::sync::LazyLock;
+pub(crate) mod curve;
+use curve::Curve;
 mod projection;
 use projection::Projected;
 
@@ -16,6 +18,7 @@ pub enum Search {
     Ranked,
     Swap,
     Local,
+    Curve,
 }
 impl Search {
     pub fn parse(s: &str) -> Option<Self> {
@@ -23,8 +26,16 @@ impl Search {
             "legacy" => Some(Self::Legacy),
             "ranked" => Some(Self::Ranked),
             "swap" => Some(Self::Swap),
+            "curve" => Some(Self::Curve),
             "local" => Some(Self::Local),
             _ => None,
+        }
+    }
+    fn model(self) -> &'static Model {
+        if self == Self::Curve {
+            &CURVE_MODEL
+        } else {
+            &MODEL
         }
     }
     fn key(self, id: CardId, p: usize) -> (i32, i32, CardId) {
@@ -87,15 +98,20 @@ struct Model {
     plans: Vec<Plan>,
     cards: Vec<Card>,
 }
-static MODEL: LazyLock<Model> = LazyLock::new(|| {
+static MODEL: LazyLock<Model> = LazyLock::new(|| load(false));
+static CURVE_MODEL: LazyLock<Model> = LazyLock::new(|| load(true));
+fn load(curve: bool) -> Model {
     let mut rows = include_str!("../../../data/trk/pick_model.txt").lines();
     let pairs = rows.next().unwrap().split_whitespace().collect();
-    let weights: Vec<f64> = rows
-        .next()
-        .unwrap()
-        .split_whitespace()
-        .map(|s| s.parse().unwrap())
-        .collect();
+    let default = rows.next().unwrap();
+    let weights: Vec<f64> = (if curve {
+        include_str!("../../../data/trk/curve_weights.txt")
+    } else {
+        default
+    })
+    .split_whitespace()
+    .map(|s| s.parse().unwrap())
+    .collect();
     let plans: Vec<_> = rows
         .map(|row| {
             let mut fields = row.split_whitespace();
@@ -108,7 +124,7 @@ static MODEL: LazyLock<Model> = LazyLock::new(|| {
         })
         .collect();
     assert_eq!(plans.len(), P);
-    assert_eq!(weights.len(), 12 + P);
+    assert_eq!(weights.len(), 12 + P + usize::from(curve));
     fn grades(s: &str) -> [u8; 10] {
         s.chars()
             .map(|c| c.to_digit(16).unwrap() as u8)
@@ -146,21 +162,24 @@ static MODEL: LazyLock<Model> = LazyLock::new(|| {
         plans,
         cards,
     }
-});
+}
 
 fn rank(id: CardId, pair: usize, plan: usize) -> (i32, i32, CardId) {
     let value = i32::from(MODEL.cards[id as usize].grade[plan][pair]);
     (-value, CARDS[id as usize].alsa, id)
 }
 
-fn score(list: &[CardId], pair: usize) -> (f64, usize) {
-    let model = &*MODEL;
+fn score(model: &Model, list: &[CardId], pair: usize) -> (f64, usize) {
+    let mut curve = Curve::default();
+    // Treat unfilled slots as three-drops for tempo only. Their grade stays zero.
+    curve.0[2] = (23 - list.len()) as u8;
     let mut source = [0u8; P];
     let mut payoff = [0u8; P];
     let mut types = 0;
     let mut excess = 0;
     for &id in list {
         let c = &model.cards[id as usize];
+        curve.add(id);
         types |= c.types;
         // Mana value above three, capped at three. Missing slots add nothing.
         excess += INFO[id as usize].mv.clamp(3, 6) - 3;
@@ -177,7 +196,7 @@ fn score(list: &[CardId], pair: usize) -> (f64, usize) {
         .iter()
         .map(|&id| model.cards[id as usize].grade[plan][pair] as u32)
         .sum();
-    (probability(model, logit, sum, excess), plan)
+    (probability(model, logit, sum, excess, curve), plan)
 }
 fn strategy(
     model: &Model,
@@ -205,9 +224,12 @@ fn strategy(
     }
     (logit, plan)
 }
-fn probability(model: &Model, mut logit: f64, sum: u32, excess: usize) -> f64 {
+fn probability(model: &Model, mut logit: f64, sum: u32, excess: usize, curve: Curve) -> f64 {
     let avg = sum as f64 / 46.;
     logit += model.weights[10 + P] * (avg - 3.) + model.weights[11 + P] * excess as f64;
+    if let Some(weight) = model.weights.get(12 + P) {
+        logit += weight * (curve.mana() - 7.5);
+    }
     1. / (1. + (-logit).exp())
 }
 
@@ -244,8 +266,9 @@ fn project(search: Search, pack: &[CardId], pool: &[CardId], samples: &[Future])
                 .chain(sample[p][pool.len() + 1..].iter().flatten().copied())
                 .collect();
             list.sort_unstable_by_key(|&id| search.key(id, p));
-            if matches!(search, Search::Swap | Search::Local) && list.len() >= 23 {
-                let state = Projected::prepare(&mut list, p, search == Search::Local);
+            if matches!(search, Search::Swap | Search::Local | Search::Curve) && list.len() >= 23 {
+                let state =
+                    Projected::prepare(search.model(), &mut list, p, search != Search::Swap);
                 for (i, &id) in pack.iter().enumerate() {
                     let value = if deck::eligible(id, pair) {
                         state.upgrade(id).0
@@ -257,13 +280,13 @@ fn project(search: Search, pack: &[CardId], pool: &[CardId], samples: &[Future])
                 continue;
             }
             list.truncate(23);
-            let base = score(&list, p).0;
+            let base = score(search.model(), &list, p).0;
             for (i, &id) in pack.iter().enumerate() {
                 let mut value = base;
                 if deck::eligible(id, pair) {
                     let removed = if list.len() == 23 { list.pop() } else { None };
                     list.push(id);
-                    let projected = score(&list, p).0;
+                    let projected = score(search.model(), &list, p).0;
                     value = if removed.is_some() {
                         base.max(projected)
                     } else {
@@ -311,7 +334,7 @@ struct ResultDeck {
     mana: f64,
 }
 
-fn build(pool: &[CardId; 42]) -> Option<ResultDeck> {
+fn build(search: Search, pool: &[CardId; 42]) -> Option<ResultDeck> {
     let mut options = Vec::new();
     for (p, &pair) in PAIRS.iter().enumerate() {
         let mut list: Vec<_> = pool
@@ -324,13 +347,13 @@ fn build(pool: &[CardId; 42]) -> Option<ResultDeck> {
         }
         list.sort_unstable_by_key(|&id| rank(id, p, P));
         // Improve the actual scoring objective, including changes of main plan.
-        let mut value = score(&list[..23], p).0;
+        let mut value = score(search.model(), &list[..23], p).0;
         loop {
             let mut change = None;
             for i in 0..23 {
                 for j in 23..list.len() {
                     list.swap(i, j);
-                    let v = score(&list[..23], p).0;
+                    let v = score(search.model(), &list[..23], p).0;
                     list.swap(i, j);
                     if v > value {
                         value = v;
@@ -344,7 +367,7 @@ fn build(pool: &[CardId; 42]) -> Option<ResultDeck> {
         // Keep cheaper alternatives for mana-gate failures.
         loop {
             let spells = list[..23].try_into().unwrap();
-            let (value, plan) = score(&list[..23], p);
+            let (value, plan) = score(search.model(), &list[..23], p);
             options.push(ResultDeck {
                 deck: Deck {
                     pair,
@@ -462,7 +485,7 @@ pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
     for i in 0..pods {
         let s = seed.wrapping_add(i as u64);
         let futures = continuations(search, s, samples);
-        let opt = build(&draft(search, s, &futures, !bench));
+        let opt = build(search, &draft(search, s, &futures, !bench));
         if !bench {
             if let Some(r) = opt {
                 let plan = MODEL.plans.get(r.plan).map_or("all", |k| k.name);
@@ -480,7 +503,7 @@ pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
             all_colors[d.pair] += 1;
             all_plans[d.pair][d.plan] += 1;
         }
-        let base = build(&draft(search, s, &[], false));
+        let base = build(search, &draft(search, s, &[], false));
         valid[0] += u32::from(base.is_some());
         valid[1] += u32::from(opt.is_some());
         if let (Some(a), Some(b)) = (base, opt) {
@@ -531,16 +554,43 @@ pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
     }
 }
 
-pub fn compare(start: u64, pods: u32, count: usize, search: Search) {
-    println!("seed,search,value,pair,mana,micros");
+pub fn compare(start: u64, pods: u32, count: usize, search: Search, audit: bool) {
+    let suffix = if audit {
+        ",local,curve,mv1,mv2,mv3,mv4,mv5,mv6"
+    } else {
+        ""
+    };
+    println!("seed,search,value,pair,mana,micros{suffix}");
     for n in 0..pods {
         let seed = start.wrapping_add(n as u64);
         let time = std::time::Instant::now();
         let samples = continuations(search, seed, count);
-        let result = build(&draft(search, seed, &samples, false));
+        let result = build(search, &draft(search, seed, &samples, false));
         let elapsed = time.elapsed().as_micros();
-        let (v, p, m) = result.map_or((-1., "-", 0.), |r| (r.value, MODEL.pairs[r.pair], r.mana));
-        println!("{seed},{search:?},{v},{p},{m},{elapsed}");
+        let (v, p, m) = result
+            .as_ref()
+            .map_or((-1., "-", 0.), |r| (r.value, MODEL.pairs[r.pair], r.mana));
+        print!("{seed},{search:?},{v},{p},{m},{elapsed}");
+        if audit {
+            if let Some(r) = result {
+                let ids = &r.deck.spells;
+                let mut bins = Curve::default();
+                for &id in ids {
+                    bins.add(id);
+                }
+                print!(
+                    ",{},{}",
+                    score(&MODEL, ids, r.pair).0,
+                    score(&CURVE_MODEL, ids, r.pair).0
+                );
+                for n in bins.0 {
+                    print!(",{n}");
+                }
+            } else {
+                print!(",,,,,,,,");
+            }
+        }
+        println!();
     }
 }
 
@@ -560,7 +610,7 @@ mod tests {
         let samples = continuations(Search::Legacy, 42, 8);
         let pool = draft(Search::Legacy, 42, &samples, false);
         assert_eq!(pool, draft(Search::Legacy, 42, &samples, false));
-        let d = build(&pool).unwrap();
+        let d = build(Search::Local, &pool).unwrap();
         assert!((d.value - 0.64868).abs() < 0.00001);
         assert!(d.mana >= 6.5);
         let mut unused = pool.to_vec();
@@ -569,7 +619,7 @@ mod tests {
             unused.swap_remove(unused.iter().position(|&x| x == id).unwrap());
         }
         assert_eq!(d.deck.stats.lands().iter().sum::<i32>(), 17);
-        assert!(build(&[147; 42]).is_none());
+        assert!(build(Search::Local, &[147; 42]).is_none());
     }
 }
 

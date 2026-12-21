@@ -7,3 +7,6 @@ edition = "2024"
 
 [profile.release]
 lto = "thin"
+
+[profile.dev.build-override]
+opt-level = 3

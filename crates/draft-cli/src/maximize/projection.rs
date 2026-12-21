@@ -2,6 +2,8 @@
 use super::*;
 
 pub(super) struct Projected {
+    model: &'static Model,
+    curve: Curve,
     pair: usize,
     ids: [CardId; 23],
     source: [u8; P],
@@ -14,9 +16,11 @@ pub(super) struct Projected {
 }
 
 impl Projected {
-    fn new(list: &[CardId], pair: usize) -> Self {
+    fn new(model: &'static Model, list: &[CardId], pair: usize) -> Self {
         let ids: [CardId; 23] = list[..23].try_into().unwrap();
         let mut state = Self {
+            model,
+            curve: Curve::default(),
             pair,
             ids,
             source: [0; P],
@@ -25,10 +29,11 @@ impl Projected {
             repeated: 0,
             grades: [0; P + 1],
             excess: 0,
-            base: score(&ids, pair).0,
+            base: score(model, &ids, pair).0,
         };
         for id in ids {
-            let c = &MODEL.cards[id as usize];
+            state.curve.add(id);
+            let c = &model.cards[id as usize];
             state.excess += INFO[id as usize].mv.clamp(3, 6) - 3;
             state.repeated |= state.types & c.types;
             state.types |= c.types;
@@ -44,7 +49,7 @@ impl Projected {
     }
 
     fn replace(&self, old: CardId, id: CardId) -> f64 {
-        let model = &*MODEL;
+        let model = self.model;
         let a = &model.cards[old as usize];
         let b = &model.cards[id as usize];
         // Types shared by multiple cards survive removing any single copy.
@@ -63,7 +68,7 @@ impl Projected {
             + u32::from(b.grade[plan][self.pair]);
         let excess =
             self.excess + INFO[id as usize].mv.clamp(3, 6) - INFO[old as usize].mv.clamp(3, 6);
-        probability(model, logit, sum, excess)
+        probability(model, logit, sum, excess, self.curve.replace(old, id))
     }
 
     pub(super) fn upgrade(&self, id: CardId) -> (f64, Option<usize>) {
@@ -82,9 +87,14 @@ impl Projected {
 
     // One shared local optimum for the whole observed pack. The pack itself
     // never enters the sideboard or any other candidate's evaluation.
-    pub(super) fn prepare(list: &mut [CardId], pair: usize, local: bool) -> Self {
+    pub(super) fn prepare(
+        model: &'static Model,
+        list: &mut [CardId],
+        pair: usize,
+        local: bool,
+    ) -> Self {
         loop {
-            let state = Self::new(list, pair);
+            let state = Self::new(model, list, pair);
             if !local {
                 return state;
             }
@@ -116,33 +126,35 @@ mod tests {
 
     #[test]
     fn incremental_replacements_match_full_scoring() {
-        let mut rng = Sampler(45261);
-        let mut switched = false;
-        for (p, &pair) in PAIRS.iter().enumerate() {
-            let eligible: Vec<_> = (0..INFO.len() as CardId)
-                .filter(|&id| deck::eligible(id, pair))
-                .collect();
-            for _ in 0..12 {
-                let mut ids: [CardId; 23] =
-                    std::array::from_fn(|_| eligible[rng.index(eligible.len())]);
-                ids[1] = ids[0];
-                let state = Projected::new(&ids, p);
-                let start = score(&ids, p);
-                for &id in eligible.iter().step_by(9) {
-                    let mut best = start.0;
-                    for i in 0..23 {
-                        let mut trial = ids;
-                        trial[i] = id;
-                        let expected = score(&trial, p);
-                        switched |= start.1 != expected.1;
-                        assert_eq!(expected.0, state.replace(ids[i], id));
-                        best = best.max(expected.0);
+        for model in [&*MODEL, &*CURVE_MODEL] {
+            let mut rng = Sampler(45261);
+            let mut switched = false;
+            for (p, &pair) in PAIRS.iter().enumerate() {
+                let eligible: Vec<_> = (0..INFO.len() as CardId)
+                    .filter(|&id| deck::eligible(id, pair))
+                    .collect();
+                for _ in 0..12 {
+                    let mut ids: [CardId; 23] =
+                        std::array::from_fn(|_| eligible[rng.index(eligible.len())]);
+                    ids[1] = ids[0];
+                    let state = Projected::new(model, &ids, p);
+                    let start = score(model, &ids, p);
+                    for &id in eligible.iter().step_by(9) {
+                        let mut best = start.0;
+                        for i in 0..23 {
+                            let mut trial = ids;
+                            trial[i] = id;
+                            let expected = score(model, &trial, p);
+                            switched |= start.1 != expected.1;
+                            assert_eq!(expected.0, state.replace(ids[i], id));
+                            best = best.max(expected.0);
+                        }
+                        assert_eq!(best, state.upgrade(id).0);
                     }
-                    assert_eq!(best, state.upgrade(id).0);
                 }
             }
+            assert!(switched);
         }
-        assert!(switched);
     }
 
     #[test]
@@ -153,8 +165,8 @@ mod tests {
                 .take(38)
                 .collect();
             let inventory = pool.clone();
-            let old = score(&pool[..23], p).0;
-            let state = Projected::prepare(&mut pool, p, true);
+            let old = score(&MODEL, &pool[..23], p).0;
+            let state = Projected::prepare(&MODEL, &mut pool, p, true);
             assert!(state.base >= old);
             for &id in &pool[23..] {
                 assert_eq!(state.upgrade(id), (state.base, None));

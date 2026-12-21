@@ -1,5 +1,6 @@
 mod agent;
 mod bot;
+mod curve_index;
 mod deck;
 mod maximize;
 mod report;
@@ -16,7 +17,7 @@ fn main() {
         [cmd, "--search", s, ..]
             if matches!(
                 *cmd,
-                "trk-max" | "trk-max-eval" | "trk-max-pick" | "trk-max-compare"
+                "trk-max" | "trk-max-eval" | "trk-max-pick" | "trk-max-compare" | "trk-max-audit"
             ) =>
         {
             let search = maximize::Search::parse(s).unwrap_or_else(|| usage());
@@ -27,8 +28,25 @@ fn main() {
         _ => (maximize::Search::Local, args),
     };
     let result = match args.as_slice() {
-        ["trk-max-compare", seed, pods, rest @ ..] if rest.len() <= 1 => {
-            maximize::compare(num(seed), positive(pods), samples(rest), search);
+        ["trk-curve-table"] => {
+            use std::io::Write;
+            std::io::stdout()
+                .write_all(maximize::curve::TABLE)
+                .map_err(|e| e.to_string())
+        }
+        [
+            cmd @ ("trk-max-compare" | "trk-max-audit"),
+            seed,
+            pods,
+            rest @ ..,
+        ] if rest.len() <= 1 => {
+            maximize::compare(
+                num(seed),
+                positive(pods),
+                samples(rest),
+                search,
+                *cmd == "trk-max-audit",
+            );
             Ok(())
         }
         ["trk", seed] => {
@@ -111,7 +129,7 @@ fn samples(rest: &[&str]) -> usize {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk <seed> | trk-bot <seed> <pods> [policy] | trk-agent <seed> [policy] | trk-deck <seed> <seat> | trk-tempo <seed> <trials> | trk-max <seed> [samples] | trk-max-eval <seed> <pods> [samples] | trk-max-pick <seed> [samples] | trk-max-compare <seed> <pods> [samples]\ntrk-max commands accept --search legacy|ranked|swap|local before seed (default local)\npolicy: alsa-color (default), alsa, first\nsamples: 1..128 (default 8)"
+        "Usage: draft-cli trk <seed> | trk-bot <seed> <pods> [policy] | trk-agent <seed> [policy] | trk-deck <seed> <seat> | trk-tempo <seed> <trials> | trk-max <seed> [samples] | trk-max-eval <seed> <pods> [samples] | trk-max-pick <seed> [samples] | trk-curve-table | trk-max-audit <seed> <pods> [samples] | trk-max-compare <seed> <pods> [samples]\ntrk-max commands accept --search legacy|ranked|swap|local|curve before seed (default local)\npolicy: alsa-color (default), alsa, first\nsamples: 1..128 (default 8)"
     );
     std::process::exit(2);
 }
