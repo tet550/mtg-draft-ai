@@ -9,6 +9,7 @@ use draft_core::{CardId, Draft};
 use std::sync::LazyLock;
 pub(crate) mod curve;
 use curve::Curve;
+mod empirical;
 mod prior;
 mod projection;
 use projection::Projected;
@@ -21,6 +22,7 @@ pub enum Search {
     Local,
     Curve,
     Prior,
+    Empirical,
 }
 impl Search {
     pub fn parse(s: &str) -> Option<Self> {
@@ -28,14 +30,18 @@ impl Search {
             "legacy" => Some(Self::Legacy),
             "ranked" => Some(Self::Ranked),
             "swap" => Some(Self::Swap),
+            "empirical" => Some(Self::Empirical),
             "prior" => Some(Self::Prior),
             "curve" => Some(Self::Curve),
             "local" => Some(Self::Local),
             _ => None,
         }
     }
+    fn uses_samples(self) -> bool {
+        !matches!(self, Self::Empirical | Self::Prior)
+    }
     fn model(self) -> &'static Model {
-        if matches!(self, Self::Curve | Self::Prior) {
+        if matches!(self, Self::Curve | Self::Prior | Self::Empirical) {
             &CURVE_MODEL
         } else {
             &MODEL
@@ -384,11 +390,13 @@ fn draft(search: Search, seed: u64, samples: &[Future], verbose: bool) -> [CardI
     let mut pool = [0; 42];
     let mut prior = prior::Prior::default();
     for step in 0..42 {
-        let pick = if samples.is_empty() && search != Search::Prior {
+        let pick = if samples.is_empty() && search.uses_samples() {
             None
         } else {
             let pack = draft.pack(0).unwrap();
-            let (i, value) = if search == Search::Prior {
+            let (i, value) = if search == Search::Empirical {
+                highest(pack, empirical::project(pack, &pool[..step]).values())
+            } else if search == Search::Prior {
                 highest(pack, prior.evaluate(pack, &pool[..step]).map(|e| e.mean))
             } else {
                 choose(search, pack, &pool[..step], samples)
@@ -411,7 +419,7 @@ fn draft(search: Search, seed: u64, samples: &[Future], verbose: bool) -> [CardI
 }
 
 fn samples_for(search: Search, seed: u64, count: usize) -> Vec<Future> {
-    if search == Search::Prior {
+    if !search.uses_samples() {
         Vec::new()
     } else {
         continuations(seed, count)
@@ -454,6 +462,12 @@ pub fn recommend(
     let mut prior = prior::Prior::default();
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
+        if search == Search::Empirical {
+            let projection = empirical::project(&pack, &pool);
+            let (i, _) = highest(&pack, projection.values());
+            projection.report(i, &pack, &pool);
+            continue;
+        }
         if search == Search::Prior {
             let estimates = prior.evaluate(&pack, &pool);
             let (i, values) = highest(&pack, estimates.map(|e| e.mean));
@@ -481,7 +495,7 @@ pub fn recommend(
 }
 
 pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
-    let samples = if search == Search::Prior { 0 } else { samples };
+    let samples = if search.uses_samples() { samples } else { 0 };
     let mut all_colors = [0u32; 10];
     let mut all_plans = [[0u32; P + 1]; 10];
     let mut valid = [0; 2];

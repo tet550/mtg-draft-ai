@@ -88,12 +88,33 @@ IDは [cards.txt](data/trk/cards.txt) の0始まり。`trk-max-pick` は1手ご�
 
 ### ピック探索の切り替え
 
-各 `trk-max` 系コマンドで seed の前に `--search legacy|ranked|swap|local|curve|prior` を指定できます。無指定は `curve` です。`local` は同じ交換探索で、完成時の足切りだけを使います。全方式で超過マナを廃止し、`legacy` と `ranked` は同じ挙動です。出力JSONの形式は共通です。[旧方式の比較](data/trk/projection_benchmark.md)と[事前計算の仕様](data/trk/curve_benchmark.md)も参照できます。
+各 `trk-max` 系コマンドで seed の前に `--search legacy|ranked|swap|local|curve|prior|empirical` を指定できます。無指定は `curve` です。`local` は同じ交換探索で、完成時の足切りだけを使います。全方式で超過マナを廃止し、`legacy` と `ranked` は同じ挙動です。単発JSONの基本キーは共通です。評価値の単位は方式により異なります。[旧方式の比較](data/trk/projection_benchmark.md)と[事前計算の仕様](data/trk/curve_benchmark.md)も参照できます。
 
 ```sh
 target/release/draft-cli trk-max --search swap 42 8
 target/release/draft-cli trk-max-compare --search local 0 1000 8 > local.csv
 ```
+
+### 上位23枚の合計期待値（empirical）
+
+```sh
+target/release/draft-cli trk-max --search empirical 42
+echo '| 260 142 57 283 221 304 329 103 40 183 26 56 52 41' | target/release/draft-cli trk-max-pick --search empirical 42
+target/release/draft-cli trk-max-compare --search empirical 0 200
+```
+
+実測ドラフトから、残り手番で各評価閾値を満たす枚数の分布を事前計算。取得済みと今回の候補はレアリティ不問、将来分はコモン・アンコモンのみ。10色ペアそれぞれで基本評価と13戦略の点数を比較し、上位23枚の合計期待値が最大の候補を取ります。仮想卓は生成せず samples は無視します。実際の卓の配布・相手Botには seed を使います。
+
+単発JSONの projections は0〜115点。選択した候補の pair と plan、候補を追加しなかった場合の全組み合わせの最高点からの増分 gain も返します。以下の値は選択した色・戦略を固定した推定です。
+
+| キー | 内容 |
+|---|---|
+| expected_23rd | 候補追加後の23枚目の期待点（不足は0） |
+| p_strict_upgrade | 候補が追加前の23枚目を厳密に上回る確率。同点採用を含まない |
+| p_4_ge_5 | 追加後に4点以上が5枚以上になる確率 |
+| p_2_5_ge_23 | 追加後に2.5点以上が23枚以上になる確率 |
+
+戦略成立を仮定した素点の比較で、色の偏りが確認されています。完成時は従来の curve と共通の構築・評価を使います。[計算方法、再生成、比較結果](data/trk/empirical.md)
 
 ### 取得確率からの仮デッキ構築（実験用 prior）
 
