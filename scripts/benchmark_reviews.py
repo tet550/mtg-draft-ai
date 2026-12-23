@@ -73,12 +73,6 @@ def features(color,deck):
     return [int(color==c) for c in ar.PAIRS]+[int(k in matched) for k in ar.PLANS]+[v/total for v in means]
 
 
-def excess(deck):
-    """Mana value above three per nonland copy, capped at three. Lands score zero."""
-    table = ar.cards()
-    return sum(q*max(0,min(table[n]['mv'],6)-3) for n,q in deck.items() if table[n]['kind']!='land')
-
-
 def design(rows,col):
     import numpy as np
     x = rows[:,:-8]

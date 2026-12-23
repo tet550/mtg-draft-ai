@@ -25,7 +25,7 @@ fn main() {
             args.drain(1..3);
             (search, args)
         }
-        _ => (maximize::Search::Local, args),
+        _ => (maximize::Search::Curve, args),
     };
     let result = match args.as_slice() {
         ["trk-curve-table"] => {
@@ -129,7 +129,7 @@ fn samples(rest: &[&str]) -> usize {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk <seed> | trk-bot <seed> <pods> [policy] | trk-agent <seed> [policy] | trk-deck <seed> <seat> | trk-tempo <seed> <trials> | trk-max <seed> [samples] | trk-max-eval <seed> <pods> [samples] | trk-max-pick <seed> [samples] | trk-curve-table | trk-max-audit <seed> <pods> [samples] | trk-max-compare <seed> <pods> [samples]\ntrk-max commands accept --search legacy|ranked|swap|local|curve before seed (default local)\npolicy: alsa-color (default), alsa, first\nsamples: 1..128 (default 8)"
+        "Usage: draft-cli trk <seed> | trk-bot <seed> <pods> [policy] | trk-agent <seed> [policy] | trk-deck <seed> <seat> | trk-tempo <seed> <trials> | trk-max <seed> [samples] | trk-max-eval <seed> <pods> [samples] | trk-max-pick <seed> [samples] | trk-curve-table | trk-max-audit <seed> <pods> [samples] | trk-max-compare <seed> <pods> [samples]\ntrk-max commands accept --search legacy|ranked|swap|local|curve before seed (default curve)\npolicy: alsa-color (default), alsa, first\nsamples: 1..128 (default 8)"
     );
     std::process::exit(2);
 }

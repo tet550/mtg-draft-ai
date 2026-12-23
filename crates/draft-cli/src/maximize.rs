@@ -38,33 +38,7 @@ impl Search {
             &MODEL
         }
     }
-    fn key(self, id: CardId, p: usize) -> (i32, i32, CardId) {
-        let (grade, alsa, id) = rank(id, p, P);
-        if self == Self::Legacy {
-            return (grade, alsa, id);
-        }
-        (PICK_KEYS[id as usize][p], alsa, id)
-    }
 }
-// Per-card logit contribution before a main strategy is known. Scale to a
-// fixed-point sort key, keeping ALSA and card id as deterministic tie breaks.
-static PICK_KEYS: LazyLock<Vec<[i32; 10]>> = LazyLock::new(|| {
-    let model = &*MODEL;
-    model
-        .cards
-        .iter()
-        .enumerate()
-        .map(|(id, c)| {
-            let excess = INFO[id].mv.clamp(3, 6) - 3;
-            c.grade[P].map(|g| {
-                (-1e7
-                    * (model.weights[10 + P] * f64::from(g) / 46.
-                        + model.weights[11 + P] * excess as f64))
-                    .round() as i32
-            })
-        })
-        .collect()
-});
 
 const P: usize = 13;
 const PAIRS: [[usize; 2]; 10] = [
@@ -124,7 +98,7 @@ fn load(curve: bool) -> Model {
         })
         .collect();
     assert_eq!(plans.len(), P);
-    assert_eq!(weights.len(), 12 + P + usize::from(curve));
+    assert_eq!(weights.len(), 11 + P + 2 * usize::from(curve));
     fn grades(s: &str) -> [u8; 10] {
         s.chars()
             .map(|c| c.to_digit(16).unwrap() as u8)
@@ -176,13 +150,10 @@ fn score(model: &Model, list: &[CardId], pair: usize) -> (f64, usize) {
     let mut source = [0u8; P];
     let mut payoff = [0u8; P];
     let mut types = 0;
-    let mut excess = 0;
     for &id in list {
         let c = &model.cards[id as usize];
         curve.add(id);
         types |= c.types;
-        // Mana value above three, capped at three. Missing slots add nothing.
-        excess += INFO[id as usize].mv.clamp(3, 6) - 3;
         for (mut bits, counts) in [(c.source, &mut source), (c.payoff, &mut payoff)] {
             while bits != 0 {
                 counts[bits.trailing_zeros() as usize] += 1;
@@ -196,7 +167,7 @@ fn score(model: &Model, list: &[CardId], pair: usize) -> (f64, usize) {
         .iter()
         .map(|&id| model.cards[id as usize].grade[plan][pair] as u32)
         .sum();
-    (probability(model, logit, sum, excess, curve), plan)
+    (probability(model, logit, sum, curve), plan)
 }
 fn strategy(
     model: &Model,
@@ -224,11 +195,11 @@ fn strategy(
     }
     (logit, plan)
 }
-fn probability(model: &Model, mut logit: f64, sum: u32, excess: usize, curve: Curve) -> f64 {
+fn probability(model: &Model, mut logit: f64, sum: u32, curve: Curve) -> f64 {
     let avg = sum as f64 / 46.;
-    logit += model.weights[10 + P] * (avg - 3.) + model.weights[11 + P] * excess as f64;
-    if let Some(weight) = model.weights.get(12 + P) {
-        logit += weight * (curve.mana() - 7.5);
+    logit += model.weights[10 + P] * (avg - 3.);
+    if let [slope, cap] = &model.weights[11 + P..] {
+        logit -= slope * (cap - curve.mana()).max(0.);
     }
     1. / (1. + (-logit).exp())
 }
@@ -236,7 +207,7 @@ fn probability(model: &Model, mut logit: f64, sum: u32, excess: usize, curve: Cu
 // Each continuation is an independent pod, never a clone of the active pod.
 // Replay identical openings for each pair, removing picks before packs wheel.
 type Future = [[Option<CardId>; 42]; 10];
-fn future(search: Search, seed: u64) -> Future {
+fn future(seed: u64) -> Future {
     let mut result = [[None; 42]; 10];
     for (p, &pair) in PAIRS.iter().enumerate() {
         let mut draft = Draft::new(Sampler(seed).pod());
@@ -245,7 +216,7 @@ fn future(search: Search, seed: u64) -> Future {
             let pack = draft.pack(0).unwrap();
             let index = (0..pack.len())
                 .filter(|&i| deck::eligible(pack[i], pair))
-                .min_by_key(|&i| search.key(pack[i], p));
+                .min_by_key(|&i| rank(pack[i], p, P));
             *slot = index.map(|i| pack[i]);
             bots.advance(&mut draft, index);
         }
@@ -265,7 +236,7 @@ fn project(search: Search, pack: &[CardId], pool: &[CardId], samples: &[Future])
                 .filter(|&id| deck::eligible(id, pair))
                 .chain(sample[p][pool.len() + 1..].iter().flatten().copied())
                 .collect();
-            list.sort_unstable_by_key(|&id| search.key(id, p));
+            list.sort_unstable_by_key(|&id| rank(id, p, P));
             if matches!(search, Search::Swap | Search::Local | Search::Curve) && list.len() >= 23 {
                 let state =
                     Projected::prepare(search.model(), &mut list, p, search != Search::Swap);
@@ -427,10 +398,10 @@ fn draft(search: Search, seed: u64, samples: &[Future], verbose: bool) -> [CardI
     pool
 }
 
-fn continuations(search: Search, seed: u64, count: usize) -> Vec<Future> {
+fn continuations(seed: u64, count: usize) -> Vec<Future> {
     let mut rng = Sampler(seed ^ 0x2934971c807ab54e);
     (0..count)
-        .map(|_| future(search, rng.index(usize::MAX) as u64))
+        .map(|_| future(rng.index(usize::MAX) as u64))
         .collect()
 }
 
@@ -459,7 +430,7 @@ pub fn recommend(
     count: usize,
     input: impl std::io::BufRead,
 ) -> Result<(), String> {
-    let samples = continuations(search, seed, count);
+    let samples = continuations(seed, count);
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
         let (i, values) = choose(search, &pack, &pool, &samples);
@@ -484,7 +455,7 @@ pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
     let mut alsa = [0.; 2];
     for i in 0..pods {
         let s = seed.wrapping_add(i as u64);
-        let futures = continuations(search, s, samples);
+        let futures = continuations(s, samples);
         let opt = build(search, &draft(search, s, &futures, !bench));
         if !bench {
             if let Some(r) = opt {
@@ -564,7 +535,7 @@ pub fn compare(start: u64, pods: u32, count: usize, search: Search, audit: bool)
     for n in 0..pods {
         let seed = start.wrapping_add(n as u64);
         let time = std::time::Instant::now();
-        let samples = continuations(search, seed, count);
+        let samples = continuations(seed, count);
         let result = build(search, &draft(search, seed, &samples, false));
         let elapsed = time.elapsed().as_micros();
         let (v, p, m) = result
@@ -599,6 +570,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn penalty_stops_at_cap_and_local_ignores_mana() {
+        let slow = Curve([2, 2, 16, 3, 0, 0]);
+        let fast = Curve([3, 9, 7, 3, 1, 0]);
+        let other = Curve([4, 11, 4, 3, 1, 0]);
+        let score_for = |model: &Model, c| probability(model, 0., 138, c);
+        assert_eq!(score_for(&MODEL, slow), 0.5);
+        assert!(score_for(&CURVE_MODEL, slow) < 0.5);
+        assert_eq!(score_for(&CURVE_MODEL, fast), 0.5);
+        assert_eq!(score_for(&CURVE_MODEL, other), 0.5);
+    }
+
+    #[test]
     fn validate_observation() {
         assert!(observation("| 0 1 2 3 4 5 6 7 8 9 10 11 12 13").is_ok());
         assert!(observation("0 | 1").is_err());
@@ -607,11 +590,11 @@ mod tests {
 
     #[test]
     fn same_seed_and_legal_build() {
-        let samples = continuations(Search::Legacy, 42, 8);
+        let samples = continuations(42, 8);
         let pool = draft(Search::Legacy, 42, &samples, false);
         assert_eq!(pool, draft(Search::Legacy, 42, &samples, false));
         let d = build(Search::Local, &pool).unwrap();
-        assert!((d.value - 0.64868).abs() < 0.00001);
+        assert_eq!(d.value, score(&MODEL, &d.deck.spells, d.pair).0);
         assert!(d.mana >= 6.5);
         let mut unused = pool.to_vec();
         for id in d.deck.spells {
@@ -628,10 +611,9 @@ mod search_tests {
     use super::*;
     #[test]
     fn shared_futures_and_monotone_upgrade() {
-        let f = continuations(Search::Ranked, 1, 2);
+        let f = continuations(1, 2);
         let pack = Sampler(1).pod()[0][0];
         for method in [Search::Swap, Search::Local] {
-            assert_eq!(f, continuations(method, 1, 2));
             let short = [[[None; 42]; 10]];
             assert_eq!(
                 project(method, &pack, &[], &short),

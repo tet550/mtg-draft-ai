@@ -11,7 +11,6 @@ pub(super) struct Projected {
     types: u128,
     repeated: u128,
     grades: [u32; P + 1],
-    excess: usize,
     pub(super) base: f64,
 }
 
@@ -28,13 +27,11 @@ impl Projected {
             types: 0,
             repeated: 0,
             grades: [0; P + 1],
-            excess: 0,
             base: score(model, &ids, pair).0,
         };
         for id in ids {
             state.curve.add(id);
             let c = &model.cards[id as usize];
-            state.excess += INFO[id as usize].mv.clamp(3, 6) - 3;
             state.repeated |= state.types & c.types;
             state.types |= c.types;
             for k in 0..P {
@@ -66,9 +63,7 @@ impl Projected {
         );
         let sum = self.grades[plan] - u32::from(a.grade[plan][self.pair])
             + u32::from(b.grade[plan][self.pair]);
-        let excess =
-            self.excess + INFO[id as usize].mv.clamp(3, 6) - INFO[old as usize].mv.clamp(3, 6);
-        probability(model, logit, sum, excess, self.curve.replace(old, id))
+        probability(model, logit, sum, self.curve.replace(old, id))
     }
 
     pub(super) fn upgrade(&self, id: CardId) -> (f64, Option<usize>) {
