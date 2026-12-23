@@ -88,12 +88,39 @@ IDは [cards.txt](data/trk/cards.txt) の0始まり。`trk-max-pick` は1手ご�
 
 ### ピック探索の切り替え
 
-各 `trk-max` 系コマンドで seed の前に `--search legacy|ranked|swap|local|curve` を指定できます。無指定は `curve` です。`local` は同じ交換探索で、完成時の足切りだけを使います。全方式で超過マナを廃止し、`legacy` と `ranked` は同じ挙動です。出力JSONの形式は共通です。[旧方式の比較](data/trk/projection_benchmark.md)と[事前計算の仕様](data/trk/curve_benchmark.md)も参照できます。
+各 `trk-max` 系コマンドで seed の前に `--search legacy|ranked|swap|local|curve|prior` を指定できます。無指定は `curve` です。`local` は同じ交換探索で、完成時の足切りだけを使います。全方式で超過マナを廃止し、`legacy` と `ranked` は同じ挙動です。出力JSONの形式は共通です。[旧方式の比較](data/trk/projection_benchmark.md)と[事前計算の仕様](data/trk/curve_benchmark.md)も参照できます。
 
 ```sh
 target/release/draft-cli trk-max --search swap 42 8
 target/release/draft-cli trk-max-compare --search local 0 1000 8 > local.csv
 ```
+
+### 取得確率からの仮デッキ構築（実験用 prior）
+
+```sh
+target/release/draft-cli trk-max --search prior 42
+echo '| 260 142 57 283 221 304 329 103 40 183 26 56 52 41' | target/release/draft-cli trk-max-pick --search prior 42
+target/release/draft-cli trk-max-compare --search prior 0 20
+```
+
+- 仮想卓を生成しない。seed は実際の卓にのみ使用し、samples は無視する。単独の手の入力でも、取得順から各手の低予算の初期解を復元する。連続入力ではその結果を再利用する。
+- 各色ペアで非土地23枚を探索する。取得済みと今回の候補は全レアリティで無料、不採用可。将来分はコモンとアンコモンのみ。基本土地17枚、タッチ・特殊土地なし。将来分は残り手数以内で、同名の固定上限は置かない。
+- [集計スクリプト](scripts/trk_supply.py)は、指定版17Lands TRK PremierDraft の完全な36,403ドラフトを利用する。各手で提示された対象カードのうち色別の基本点が最大のものを1枚数える（同点はALSA、ID順）。一周後は先に選んだ分を元の枚数から差し引いた範囲で数える。実際の他席の応答は再現できず、これは固定した選択方針での推定値。
+- [supply.txt](data/trk/supply.txt) は先頭がドラフト数、次の420行がモデルの色順×42手。各行は予算5個と ID:累積コスト の列。同一IDのk番目は、現在の手を除いた残りで追加k枚以上を取得した比率 p に対する round(−1000 ln p)。未観測は供給なし。各履歴で残りの評価上位最大23枚の累積コスト合計を求め、5・25・50・75・95パーセンタイルを予算とする。
+- 前の手や低予算の解を現在の費用で再計算し、空きは低コスト順に補う。控えとの1枚交換を改善が止まるまで反復。候補を追加した後も交換を続ける。採点は curve と共通。23枚未満は空き枠の点数を0、マナ計算上は3マナとする。完成時には実際に取ったカードだけを使い、従来の色マナ検査を行う。
+- 各候補について、5予算の評価を15%、22.5%、25%、22.5%、15%で加重平均し、その平均が最大の色ペアを採用する。重みは各分位の中点で区切った区間幅。単発JSONには選択した候補の pair、各予算の levels と非土地枚数 sizes が加わる。予算分位は完成評価の分位や実現確率を保証しない。カード間の競合、卓の色の流れは未補正で、平均は比較用の近似値。
+- 再生成は import_trk.py、trk_cards.py、カード評価更新後の export_pick.py を済ませ、`python3 scripts/trk_supply.py` を実行して再ビルドする。提示件数は data/cache/presentations.json に別途出力する。
+
+#### 同じ初期配布での動作確認
+
+Windows GNU release（LTO無効）、seed 0〜19。比較用の完成評価は両方式とも同じモデル。処理時間は1卓の中央値で環境依存。
+
+| 方式 | 構築成功 | 平均完成評価 | 平均T4 | 時間 |
+|---|---:|---:|---:|---:|
+| curve（8卓） | 20/20 | 65.13% | 7.669 | 0.252秒 |
+| prior | 20/20 | 62.83% | 7.633 | 1.880秒 |
+
+prior は20卓中16卓が赤緑で、curve を上回ったのは1卓。実戦勝率や予算ごとの予測精度は未検証。既定は curve を維持する。
 
 ## LLM で席0をピックする
 

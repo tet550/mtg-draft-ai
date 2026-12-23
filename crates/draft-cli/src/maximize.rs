@@ -9,6 +9,7 @@ use draft_core::{CardId, Draft};
 use std::sync::LazyLock;
 pub(crate) mod curve;
 use curve::Curve;
+mod prior;
 mod projection;
 use projection::Projected;
 
@@ -19,6 +20,7 @@ pub enum Search {
     Swap,
     Local,
     Curve,
+    Prior,
 }
 impl Search {
     pub fn parse(s: &str) -> Option<Self> {
@@ -26,13 +28,14 @@ impl Search {
             "legacy" => Some(Self::Legacy),
             "ranked" => Some(Self::Ranked),
             "swap" => Some(Self::Swap),
+            "prior" => Some(Self::Prior),
             "curve" => Some(Self::Curve),
             "local" => Some(Self::Local),
             _ => None,
         }
     }
     fn model(self) -> &'static Model {
-        if self == Self::Curve {
+        if matches!(self, Self::Curve | Self::Prior) {
             &CURVE_MODEL
         } else {
             &MODEL
@@ -285,6 +288,10 @@ fn choose(
     samples: &[Future],
 ) -> (usize, [f64; 14]) {
     let values = project(search, pack, pool, samples);
+    highest(pack, values)
+}
+
+fn highest(pack: &[CardId], values: [f64; 14]) -> (usize, [f64; 14]) {
     let i = (0..pack.len())
         .min_by(|&a, &b| {
             values[b].total_cmp(&values[a]).then_with(|| {
@@ -375,12 +382,17 @@ fn draft(search: Search, seed: u64, samples: &[Future], verbose: bool) -> [CardI
     let mut draft = Draft::new(Sampler(seed).pod());
     let mut bots = Bots::new(seed, Policy::Color);
     let mut pool = [0; 42];
+    let mut prior = prior::Prior::default();
     for step in 0..42 {
-        let pick = if samples.is_empty() {
+        let pick = if samples.is_empty() && search != Search::Prior {
             None
         } else {
             let pack = draft.pack(0).unwrap();
-            let (i, value) = choose(search, pack, &pool[..step], samples);
+            let (i, value) = if search == Search::Prior {
+                highest(pack, prior.evaluate(pack, &pool[..step]).map(|e| e.mean))
+            } else {
+                choose(search, pack, &pool[..step], samples)
+            };
             if verbose {
                 println!(
                     "P{}P{} [{:3}] {} projection={:.4}",
@@ -396,6 +408,14 @@ fn draft(search: Search, seed: u64, samples: &[Future], verbose: bool) -> [CardI
         pool[step] = bots.advance(&mut draft, pick)[0];
     }
     pool
+}
+
+fn samples_for(search: Search, seed: u64, count: usize) -> Vec<Future> {
+    if search == Search::Prior {
+        Vec::new()
+    } else {
+        continuations(seed, count)
+    }
 }
 
 fn continuations(seed: u64, count: usize) -> Vec<Future> {
@@ -430,9 +450,25 @@ pub fn recommend(
     count: usize,
     input: impl std::io::BufRead,
 ) -> Result<(), String> {
-    let samples = continuations(seed, count);
+    let samples = samples_for(search, seed, count);
+    let mut prior = prior::Prior::default();
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
+        if search == Search::Prior {
+            let estimates = prior.evaluate(&pack, &pool);
+            let (i, values) = highest(&pack, estimates.map(|e| e.mean));
+            let e = estimates[i];
+            println!(
+                r#"{{"card_id":{},"index":{},"projections":{:?},"pair":"{}","levels":{:?},"sizes":{:?}}}"#,
+                pack[i],
+                i,
+                &values[..pack.len()],
+                MODEL.pairs[e.pair],
+                e.scores,
+                e.sizes
+            );
+            continue;
+        }
         let (i, values) = choose(search, &pack, &pool, &samples);
         println!(
             "{{\"card_id\":{},\"index\":{},\"projections\":{:?}}}",
@@ -445,6 +481,7 @@ pub fn recommend(
 }
 
 pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
+    let samples = if search == Search::Prior { 0 } else { samples };
     let mut all_colors = [0u32; 10];
     let mut all_plans = [[0u32; P + 1]; 10];
     let mut valid = [0; 2];
@@ -455,7 +492,7 @@ pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
     let mut alsa = [0.; 2];
     for i in 0..pods {
         let s = seed.wrapping_add(i as u64);
-        let futures = continuations(s, samples);
+        let futures = samples_for(search, s, samples);
         let opt = build(search, &draft(search, s, &futures, !bench));
         if !bench {
             if let Some(r) = opt {
@@ -474,7 +511,7 @@ pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
             all_colors[d.pair] += 1;
             all_plans[d.pair][d.plan] += 1;
         }
-        let base = build(search, &draft(search, s, &[], false));
+        let base = build(search, &draft(Search::Curve, s, &[], false));
         valid[0] += u32::from(base.is_some());
         valid[1] += u32::from(opt.is_some());
         if let (Some(a), Some(b)) = (base, opt) {
@@ -535,7 +572,7 @@ pub fn compare(start: u64, pods: u32, count: usize, search: Search, audit: bool)
     for n in 0..pods {
         let seed = start.wrapping_add(n as u64);
         let time = std::time::Instant::now();
-        let samples = continuations(seed, count);
+        let samples = samples_for(search, seed, count);
         let result = build(search, &draft(search, seed, &samples, false));
         let elapsed = time.elapsed().as_micros();
         let (v, p, m) = result

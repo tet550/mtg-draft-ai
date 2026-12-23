@@ -15,7 +15,7 @@ pub(super) struct Projected {
 }
 
 impl Projected {
-    fn new(model: &'static Model, list: &[CardId], pair: usize) -> Self {
+    pub(super) fn new(model: &'static Model, list: &[CardId], pair: usize) -> Self {
         let ids: [CardId; 23] = list[..23].try_into().unwrap();
         let mut state = Self {
             model,
@@ -45,7 +45,7 @@ impl Projected {
         state
     }
 
-    fn replace(&self, old: CardId, id: CardId) -> f64 {
+    pub(super) fn replace(&self, old: CardId, id: CardId) -> f64 {
         let model = self.model;
         let a = &model.cards[old as usize];
         let b = &model.cards[id as usize];
