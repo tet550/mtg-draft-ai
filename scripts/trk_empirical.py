@@ -63,10 +63,10 @@ def increments(values):
     return result
 
 
-def histograms(picks):
+def histograms(picks, levels=LEVELS):
     # Table index t excludes the current pick t. Cap counts, not scores.
-    out = np.zeros((STEPS, LEVELS, SLOTS+1), dtype='<u2')
-    for q in range(1, LEVELS+1):
+    out = np.zeros((STEPS, levels, SLOTS+1), dtype='<u2')
+    for q in range(1, levels+1):
         count = np.zeros(len(picks), dtype=np.uint8)
         for t in reversed(range(STEPS)):
             out[t, q-1] = np.bincount(np.minimum(count, SLOTS), minlength=SLOTS+1)

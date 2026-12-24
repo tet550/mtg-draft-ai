@@ -72,23 +72,31 @@ Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](ht
 ```sh
 # seed 42で席0を42ピック。各手の推定値と構築した40枚を表示
 target/release/draft-cli trk-max 42
-# seed 0から連続1,000卓で alsa-color と比較。将来の候補を8通りサンプル
-target/release/draft-cli trk-max-eval 0 1000 8
+# seed 0から連続1,000卓で alsa-color と比較。既定方式は仮想卓をサンプルしません
+target/release/draft-cli trk-max-eval 0 1000
 # 任意の1手。取得済みID | パック内ID。初手は左側が空
 echo '| 260 142 57 283 221 304 329 103 40 183 26 56 52 41' | target/release/draft-cli trk-max-pick 42
 ```
 
 IDは [cards.txt](data/trk/cards.txt) の0始まり。`trk-max-pick` は1手ごとに1行送ると、選んだ card_id、0始まりの index、パック順の projections をJSONで返します。取得済み0〜41枚、パックは14−取得枚数%14枚。末尾にサンプル数1〜128（既定8）を指定できます。
 
+### 既定の個別評価（individual）
+
+- 他7席は alsa-color。席0は、実績勝敗から逆算した共通のカード係数を、ピックと最終構築の両方で使います。色は採用可能かの判定だけに使い、タッチなしの10色ペアを比較します。
+- 各手で候補を加え、残りの実測パックから得られる上位23枚の合計係数の期待値を求めます。単発JSONの `projections` は切片込みの期待対数オッズです。同点ではALSAが小さい方を選びます。サンプル数の指定は無視します。
+- 最終構築は非土地23枚と基本土地17枚。色・戦略・シナジー・マナカーブの加減点やT4の足切りはありません。`estimate` は完成デッキのモデル予測勝率、`mana` は構築後の参考値です。[学習データ・計算式・検証結果](data/trk/individual.md)
+
+### 従来方式（--search curve）
+
 - 他7席は alsa-color。現在の手と取得済みプールだけを使い、各候補を1枚ずつ仮に取ります。将来の供給は別の仮想卓で各色ペアに固定してピックした残り手順で近似します。実際の卓の未来や他席の手札は参照しません。
-- 各仮想卓で10色ペアを比較し、各卓の最高評価の平均を最大化します。同点はALSAが小さい方を選びます。既定の `curve` はカード評価順から23枚を選び、控えとの1枚交換で改善が止まるまで最適化します。パックの各候補について、採用しない場合と23枚のいずれかに替える場合を比較します。
+- 各仮想卓で10色ペアを比較し、各卓の最高評価の平均を最大化します。同点はALSAが小さい方を選びます。`curve` はカード評価順から23枚を選び、控えとの1枚交換で改善が止まるまで最適化します。パックの各候補について、採用しない場合と23枚のいずれかに替える場合を比較します。
 - 評価には色、戦略成立フラグ、主戦略での個別評価の平均値と[T4累計マナの不足分に対する減点](data/trk/curve_penalty.md)を使います。特殊土地は構築対象外です。
 - 最後に全色ペアで23枚の1枚交換を改善が止まるまで繰り返し、重いカードを軽いカードに替えた予備案も作ります。基本土地17枚を追加し、評価順にT4までの累計使用マナを確認します（先後各2,000回、seed 42、平均6.5以上）。不成立なら明示して終了します。
 - 探索と採点が同じ評価式なので、実戦での改善幅は未検証です。
 
 ### ピック探索の切り替え
 
-各 `trk-max` 系コマンドで seed の前に `--search legacy|ranked|swap|local|curve|prior|empirical` を指定できます。無指定は `curve` です。`local` は同じ交換探索で、完成時の足切りだけを使います。全方式で超過マナを廃止し、`legacy` と `ranked` は同じ挙動です。単発JSONの基本キーは共通です。評価値の単位は方式により異なります。[旧方式の比較](data/trk/projection_benchmark.md)と[事前計算の仕様](data/trk/curve_benchmark.md)も参照できます。
+各 `trk-max` 系コマンドで seed の前に `--search legacy|ranked|swap|local|curve|prior|empirical|individual` を指定できます。無指定は `individual` です。`local` は同じ交換探索で、完成時の足切りだけを使います。全方式で超過マナを廃止し、`legacy` と `ranked` は同じ挙動です。単発JSONの基本キーは共通です。評価値の単位は方式により異なります。[旧方式の比較](data/trk/projection_benchmark.md)と[事前計算の仕様](data/trk/curve_benchmark.md)も参照できます。
 
 ```sh
 target/release/draft-cli trk-max --search swap 42 8
@@ -141,7 +149,7 @@ Windows GNU release（LTO無効）、seed 0〜19。比較用の完成評価は�
 | curve（8卓） | 20/20 | 65.13% | 7.669 | 0.252秒 |
 | prior | 20/20 | 62.83% | 7.633 | 1.880秒 |
 
-prior は20卓中16卓が赤緑で、curve を上回ったのは1卓。実戦勝率や予算ごとの予測精度は未検証。既定は curve を維持する。
+prior は20卓中16卓が赤緑で、curve を上回ったのは1卓。実戦勝率や予算ごとの予測精度は未検証。この比較時の既定は curve。
 
 ## LLM で席0をピックする
 

@@ -7,15 +7,15 @@ const PLANS: usize = P + 1;
 const STEPS: usize = 42;
 type Counts = [usize; LEVELS];
 
-struct Distribution {
+pub(super) struct Distribution {
     // less[k] = number of histories with fewer than k future hits.
-    less: [u32; SLOTS + 1],
+    pub(super) less: [u32; SLOTS + 1],
     // total[k] = sum of min(23, k + future hits) across histories.
-    total: [u32; SLOTS + 1],
+    pub(super) total: [u32; SLOTS + 1],
 }
 
 impl Distribution {
-    fn new(hist: [u32; SLOTS + 1], n: u32) -> Self {
+    pub(super) fn new(hist: [u32; SLOTS + 1], n: u32) -> Self {
         assert_eq!(hist.iter().sum::<u32>(), n);
         let mut less = [0; SLOTS + 1];
         let mut total = [0; SLOTS + 1];

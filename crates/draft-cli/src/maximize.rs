@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 pub(crate) mod curve;
 use curve::Curve;
 mod empirical;
+mod individual;
 mod prior;
 mod projection;
 use projection::Projected;
@@ -23,6 +24,7 @@ pub enum Search {
     Curve,
     Prior,
     Empirical,
+    Individual,
 }
 impl Search {
     pub fn parse(s: &str) -> Option<Self> {
@@ -30,6 +32,7 @@ impl Search {
             "legacy" => Some(Self::Legacy),
             "ranked" => Some(Self::Ranked),
             "swap" => Some(Self::Swap),
+            "individual" => Some(Self::Individual),
             "empirical" => Some(Self::Empirical),
             "prior" => Some(Self::Prior),
             "curve" => Some(Self::Curve),
@@ -38,7 +41,7 @@ impl Search {
         }
     }
     fn uses_samples(self) -> bool {
-        !matches!(self, Self::Empirical | Self::Prior)
+        !matches!(self, Self::Empirical | Self::Prior | Self::Individual)
     }
     fn model(self) -> &'static Model {
         if matches!(self, Self::Curve | Self::Prior | Self::Empirical) {
@@ -319,6 +322,9 @@ struct ResultDeck {
 }
 
 fn build(search: Search, pool: &[CardId; 42]) -> Option<ResultDeck> {
+    if search == Search::Individual {
+        return individual::build(pool);
+    }
     let mut options = Vec::new();
     for (p, &pair) in PAIRS.iter().enumerate() {
         let mut list: Vec<_> = pool
@@ -394,7 +400,9 @@ fn draft(search: Search, seed: u64, samples: &[Future], verbose: bool) -> [CardI
             None
         } else {
             let pack = draft.pack(0).unwrap();
-            let (i, value) = if search == Search::Empirical {
+            let (i, value) = if search == Search::Individual {
+                highest(pack, individual::project(pack, &pool[..step]).values)
+            } else if search == Search::Empirical {
                 highest(pack, empirical::project(pack, &pool[..step]).values())
             } else if search == Search::Prior {
                 highest(pack, prior.evaluate(pack, &pool[..step]).map(|e| e.mean))
@@ -462,6 +470,18 @@ pub fn recommend(
     let mut prior = prior::Prior::default();
     for row in input.lines() {
         let (pool, pack) = observation(&row.map_err(|e| e.to_string())?)?;
+        if search == Search::Individual {
+            let projection = individual::project(&pack, &pool);
+            let (i, values) = highest(&pack, projection.values);
+            println!(
+                r#"{{"card_id":{},"index":{},"projections":{:?},"pair":"{}","unit":"expected_logit"}}"#,
+                pack[i],
+                i,
+                &values[..pack.len()],
+                MODEL.pairs[projection.pairs[i]]
+            );
+            continue;
+        }
         if search == Search::Empirical {
             let projection = empirical::project(&pack, &pool);
             let (i, _) = highest(&pack, projection.values());
@@ -511,11 +531,20 @@ pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
         if !bench {
             if let Some(r) = opt {
                 let plan = MODEL.plans.get(r.plan).map_or("all", |k| k.name);
-                println!(
-                    "{} {} balanced estimate={:.5} mana={:.4}",
-                    MODEL.pairs[r.pair], plan, r.value, r.mana
-                );
+                if search == Search::Individual {
+                    println!(
+                        "{} individual estimate={:.5} mana={:.4}",
+                        MODEL.pairs[r.pair], r.value, r.mana
+                    );
+                } else {
+                    println!(
+                        "{} {} balanced estimate={:.5} mana={:.4}",
+                        MODEL.pairs[r.pair], plan, r.value, r.mana
+                    );
+                }
                 r.deck.print()
+            } else if search == Search::Individual {
+                println!("No two-color pool with 23 spells");
             } else {
                 println!("No two-color deck passed the curve gate");
             }
@@ -548,7 +577,7 @@ pub fn run(search: Search, seed: u64, pods: u32, samples: usize, bench: bool) {
         MODEL.pairs
     );
     for (p, row) in all_plans.iter().enumerate() {
-        if all_colors[p] == 0 {
+        if search == Search::Individual || all_colors[p] == 0 {
             continue;
         }
         print!("{}", MODEL.pairs[p]);
