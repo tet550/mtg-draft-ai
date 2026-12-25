@@ -49,25 +49,20 @@ def adjusted(games, overall):
     return overall + d, margin(games, lambda g: g["y"] - g["expected"] - d) / len(games)
 
 
-def compare(treated, control):
-    """形式・腕前・主な色が同じ試合どうしで比べた勝率差。"""
+def compare(treated, control, extra=lambda g: None):
+    """腕前と形式の影響を除いた勝敗を、主な色（と extra の値）が同じ control の平均と比べた勝率差。"""
     strata = defaultdict(lambda: ([], []))
     for side, games in enumerate((control, treated)):
         for g in games:
-            strata[(*g["player"], g["main"])][side].append(g)
-    total = diff = 0
-    residuals = {}
-    for c, t in strata.values():
-        if not c or not t:
-            continue
-        pc, pt = (sum(g["y"] for g in x) / len(x) for x in (c, t))
-        total += len(c) * len(t) / (len(c) + len(t))
-        diff += len(c) * len(t) / (len(c) + len(t)) * (pt - pc)
-        for g in t:
-            residuals[id(g)] = (g["y"] - pt) * len(c) / (len(c) + len(t))
-        for g in c:
-            residuals[id(g)] = (pc - g["y"]) * len(t) / (len(c) + len(t))
-    return diff / total, margin(treated + control, lambda g: residuals.get(id(g), 0)) / total
+            strata[g["main"], extra(g)][side].append(g)
+    value = lambda g: g["y"] - g["expected"]
+    strata = [(c, t, sum(map(value, c)) / len(c)) for c, t in strata.values() if c and t]
+    total = sum(len(t) for _, t, _ in strata)
+    diff = sum(value(g) - mean for _, t, mean in strata for g in t) / total
+    # 区分ごとの差ではなく全体の差からの残差を使う。小さな区分で誤差が過小になるのを防ぐ。
+    residuals = {id(g): value(g) - mean - diff for _, t, mean in strata for g in t}
+    residuals |= {id(g): (mean - value(g)) * len(t) / len(c) for c, t, mean in strata for g in c}
+    return diff, margin(treated + control, lambda g: residuals.get(id(g), 0)) / total
 
 
 def show(result, digits=1):
@@ -86,10 +81,13 @@ def load():
     for d in read("decks"):
         ids = list(map(int, d["cards"].split()))
         splash = set(d["splash_colors"])
+        lands = [i for i in ids if "Land" in cards[i]["type_line"]]
         decks[d["draft_id"], d["build_index"]] = {
             "draft_id": d["draft_id"], "ids": ids,
             "main": d["main_colors"], "splash": d["splash_colors"], "games": 0,
             "cards": [i for i in ids if needs[i] & splash],
+            "size": len(ids), "lands": len(lands), "nonbasic": sum("Basic" not in cards[i]["type_line"] for i in lands),
+            "mv": sum(cards[i]["cmc"] for i in ids) / max(1, len(ids) - len(lands)),
             "basics": sum("Basic" in cards[i]["type_line"] and cards[i]["produced_mana"][0] in splash for i in ids),
             "duals": sum("Land" in cards[i]["type_line"] and "Basic" not in cards[i]["type_line"]
                          and bool(set(cards[i].get("produced_mana", ())) & splash) for i in ids),
@@ -114,6 +112,52 @@ def load():
         if draft not in chosen or key > chosen[draft][0]:
             chosen[draft] = key, deck
     return cards, games, [deck for _, deck in chosen.values()]
+
+
+def land_report(games, decks):
+    games, decks = [g for g in games if g["deck"]["size"] == 40], [d for d in decks if d["size"] == 40]
+    mean = lambda x, key: f"{sum(d[key] for d in x) / len(x):.2f}"
+    # 非土地カードの平均マナ総量による重さの区分。
+    weights = [("軽い（2.8未満）", 0, 2.8), ("普通（2.8〜3.2）", 2.8, 3.2), ("重い（3.2以上）", 3.2, 99)]
+    weight = lambda d: next(label for label, low, high in weights if low <= d["mv"] < high)
+    groups = [("14枚以下", 0, 14), ("15枚", 15, 15), ("16枚", 16, 16), ("17枚", 17, 17), ("18枚", 18, 18),
+              ("19枚以上", 19, 40)]
+    base = [g for g in games if g["deck"]["lands"] == 17]
+    out = ["## 土地の枚数\n\n40枚のデッキだけを集計"
+           f"（{len(decks):,}個）。基本土地以外の土地も含みます。平均{mean(decks, 'lands')}枚。\n",
+           "「17枚との差」は、主な色とデッキの重さ（非土地カードの平均マナ総量0.2刻み）が同じ17枚のデッキとの"
+           "勝率差（ポイント）で、腕前と形式の影響を除いています。\n"]
+    rows = []
+    for label, low, high in groups:
+        x = [g for g in games if low <= g["deck"]["lands"] <= high]
+        d = [d for d in decks if low <= d["lands"] <= high]
+        diff = "-" if low == 17 else points(compare(x, base, lambda g: int(g["deck"]["mv"] * 5 + 1e-9)))
+        rows.append((label, f"{len(d):,}", percent(len(d) / len(decks)), mean(d, "mv"), show(rate(x)), diff))
+    out.append(table(("土地", "デッキ数", "割合", "平均マナ総量", "勝率", "17枚との差"), rows))
+
+    out.append("### デッキの重さごとの補正勝率\n\nカッコ内はその重さのデッキに占める割合。\n")
+    overall = rate(games)[0]
+    rows = []
+    for label, _, _ in weights:
+        x, d = [g for g in games if weight(g["deck"]) == label], [d for d in decks if weight(d) == label]
+        rows.append((label, f"{len(d):,}", mean(d, "lands"), *(
+            f"{show(adjusted([g for g in x if g['deck']['lands'] == n], overall))}"
+            f" ({percent(sum(v['lands'] == n for v in d) / len(d), 0)})" for n in (15, 16, 17, 18))))
+    out.append(table(("平均マナ総量", "デッキ数", "平均土地", "15枚", "16枚", "17枚", "18枚"), rows))
+
+    out.append("### 色ごとの枚数\n")
+    kinds = [(ja(p), lambda d, p=p: d["main"] == p) for p in PAIRS]
+    kinds += [("1色", lambda d: len(d["main"]) == 1), ("2色・タッチなし", lambda d: len(d["main"]) == 2 and not d["splash"]),
+              ("2色・タッチあり", lambda d: len(d["main"]) == 2 and d["splash"]), ("3色", lambda d: len(d["main"]) == 3),
+              ("4色以上", lambda d: len(d["main"]) > 3)]
+    rows = []
+    for label, test in kinds:
+        d = [d for d in decks if test(d)]
+        rows.append((label, mean(d, "lands"), mean(d, "nonbasic"), mean(d, "mv"), *(
+            percent(sum(low <= v["lands"] <= high for v in d) / len(d), 0)
+            for low, high in ((0, 15), (16, 16), (17, 17), (18, 40)))))
+    out.append(table(("主な色", "平均土地", "うち基本以外", "平均マナ総量", "15枚以下", "16枚", "17枚", "18枚以上"), rows))
+    return out
 
 
 def report(cards, games, decks):
@@ -183,7 +227,7 @@ def report(cards, games, decks):
     base = [g for g in two if not g["splash"]]
     decks2 = [d for d in decks if len(d["main"]) == 2]
     out.append("## タッチの利用状況\n\n主な色が2色のデッキだけを集計。"
-               "「なしとの差」は、形式・プレイヤー区分・主な色が同じタッチなしデッキとの勝率差（ポイント）です。\n")
+               "「なしとの差」は、主な色が同じタッチなしデッキとの勝率差（ポイント）で、補正勝率と同じ方法で腕前と形式の影響を除いています。\n")
 
     def splash_rows(groups):
         rows = []
@@ -226,7 +270,7 @@ def report(cards, games, decks):
         (f"{names[i]['name']} ({cards[i]['name']})", cards[i]["mana_cost"], cards[i]["rarity"],
          percent(n / len(one)), show(rate([g for g in two if len(g["splash"]) == 1 and i in g["deck"]["cards"]])))
         for i, n in used.most_common(15)]))
-    return "\n".join(out)
+    return "\n".join(out + land_report(games, decks))
 
 
 if __name__ == "__main__":

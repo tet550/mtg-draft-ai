@@ -49,7 +49,7 @@ python3 -m unittest discover -s scripts
 
 ## 分析
 
-- [デッキ勝率・色分布・タッチの利用状況](data/trk/deck_stats.md): `python3 scripts/deck_stats.py` で再生成
+- [デッキ勝率・色分布・タッチ・土地の枚数](data/trk/deck_stats.md): `python3 scripts/deck_stats.py` で再生成
 - [相方の色による採用カードの違い](data/trk/color_cards.md): `python3 scripts/color_cards.py` で再生成。`python3 scripts/color_cards.py BR UR` で2組の全カードを比較
 
 Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 抽出・加工しています。
