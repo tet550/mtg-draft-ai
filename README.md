@@ -7,6 +7,8 @@ MTG Arena の Star Trek (TRK) ドラフトを、17Lands の公開データを使
 ```sh
 # Python 3.11以降。追加パッケージ不要。元CSV（約84MB）は data/raw に保存し Git 管理外
 python3 scripts/fetch_trk.py
+# カードテキストなどを Scryfall から取得（cards.txt が必要）
+python3 scripts/fetch_cards.py
 python3 -m unittest discover -s scripts
 ```
 
@@ -19,12 +21,14 @@ python3 -m unittest discover -s scripts
 | ファイル | 行数 | 列 |
 |---|---:|---|
 | `cards.txt` | 341 | カード名。先頭行をID 0とする |
+| `cards.json` | 341 | カードのルール情報。ID順の配列 |
 | `packs.csv.gz` | 123,159 | draft_id, event_type, pack_number, cards |
 | `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, picks |
 | `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
 | `games.csv.gz` | 221,574 | draft_id, build_index, match_number, game_number, on_play, won |
 
 - `cards` と `picks` は空白区切りのカードID。同じカードは枚数分繰り返します。
+- **cards.json**: Scryfall の英語版。`id` と `name` は `cards.txt` と同じで、ほかは [Scryfall の項目名](https://scryfall.com/docs/api/cards)のまま（マナコスト、タイプ、テキスト、色、キーワード、レアリティ、P/T、出せるマナなど）。TRK 311枚と、パックに入るボーナスシート SDS 30枚。複数の版があるカードは番号が最小の版です。
 - **packs**: 各ラウンドの初手で、14枚すべてが見えている開封直後のパックのみ。`pack_number` は0〜2。
 - **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。
 - **decks**: 使用したメインデッキ（基本土地を含む）。同じドラフトで組み替えると `build_index` が変わります。サイドボードは `picks` とデッキの差分です。色は17Landsの判定で、main が主な色、splash がタッチ色（WUBRG順、空はタッチなし）。
@@ -39,3 +43,5 @@ python3 -m unittest discover -s scripts
 - 色の値が試合によって異なるデッキが3件あり、最も多い値を採用しました。
 
 Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 抽出・加工しています。
+
+カード情報は [Scryfall](https://scryfall.com/) から取得しました。カードテキストの著作権は Wizards of the Coast にあります。Scryfall および Wizards of the Coast の公認ではありません。
