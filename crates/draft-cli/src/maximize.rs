@@ -7,6 +7,8 @@ use crate::{
 };
 use draft_core::{CardId, Draft};
 use std::sync::LazyLock;
+mod best;
+pub use best::{run as best, table as best_table};
 pub(crate) mod curve;
 use curve::Curve;
 mod projection;

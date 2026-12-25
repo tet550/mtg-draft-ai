@@ -2,7 +2,7 @@ use super::*;
 use crate::curve_index::index;
 
 pub(crate) const TABLE: &[u8; 98280 * 8] = include_bytes!(concat!(env!("OUT_DIR"), "/mana.bin"));
-fn bin(id: CardId) -> usize {
+pub(super) fn bin(id: CardId) -> usize {
     let c = &INFO[id as usize];
     if c.variable || !(1..=5).contains(&c.mv) {
         5

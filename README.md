@@ -34,7 +34,7 @@ python3 -m unittest discover -s scripts
 | 場所 | 役割 |
 |---|---|
 | `crates/draft-core` | 8席、3パック、毎手1枚取りの進行。席番号は左方向に増加し、パス方向は左・右・左 |
-| `crates/draft-cli` | TRK の実測パック、相手Bot、完成デッキ評価の最大化ピック、デッキ構築、マナ足切り |
+| `crates/draft-cli` | TRK の実測パック、相手Bot、完成デッキ評価の最大化ピック、取り得る最高デッキ、デッキ構築、マナ足切り |
 | `scripts/pick.py` | LLM で席0をピック |
 | `scripts/judge.py` | LLM で2デッキを比較 |
 | `scripts/*` その他 | 上記の補助と同梱データの再生成 |
@@ -47,7 +47,7 @@ python3 -m unittest discover -s scripts
 ```sh
 # seed 42 で8席×3ラウンド分の開封内容を表示
 target/release/draft-cli trk 42
-# 全席Botで1万卓を進行し速度を測定。policy は alsa-color（既定）、alsa、first
+# 全席Botで1万卓を進行し速度を測定。policy は alsa-color（既定）、alsa、first、rate
 target/release/draft-cli trk-bot 42 10000 alsa-color
 ```
 
@@ -64,6 +64,7 @@ Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](ht
 - `first` は先頭を取得します。
 - `alsa` は各候補の重みを `exp(-0.8 × (ALSA - 1))` として抽選します。
 - `alsa-color`（既定）は取得済みカードから色ごとに `max(1, round(10 - ALSA))` 相当の点を累積し、多色は分配します。抽選時の補正対象は単色のみ。8枚取得後に補正上限に達し、主色は最大60/16倍、副色は最大45/16倍、他色は最小3/16倍です。[検証記録](data/trk/color_benchmark.md)
+- `rate` はラウンド内の手番で `pick_rates.tsv` の取得率が最も高いカードを取ります。空欄は直前の手番の値を使います。同率はALSA、次にIDが小さい方。抽選せず、色も見ません。
 
 `data/trk/alsa.tsv` は辞書順にカード名、平均最終目撃手番、観測数、MTGJSONの色（WUBRGを下位ビット）、混成フラグを収録します。
 
@@ -96,6 +97,21 @@ IDは [cards.txt](data/trk/cards.txt) の0始まり。`trk-max-pick` は1手ご�
 target/release/draft-cli trk-max --search swap 42 8
 target/release/draft-cli trk-max-compare --search local 0 1000 8 > local.csv
 ```
+
+## 席0が取り得る最高デッキ
+
+```sh
+# seed 42で席0の42手と最高デッキを表示。* はデッキに使うカード
+target/release/draft-cli trk-best 42
+# seed 0から連続200卓。列は seed,value,pair,plan,mana,micros
+target/release/draft-cli trk-best-csv 0 200 > best.csv
+```
+
+他7席を `rate` に固定し、席0が全パックの中身と他席の手を知っている場合に、毎手1枚ずつ取って作れる最高評価のデッキを探します。ピック方針の精度の上限の目安です。評価式とマナ足切りは `trk-max` 既定の curve と同じです。
+
+- 他席は記憶を持たないので、席0の選択で変わるのは8手後に戻るパックだけです。各ラウンド1〜6手目のパックからは初回と8手後に1枚ずつ、7・8手目のパックからは1枚を取れます。デッキに使わない手は色ペアの評価順で最上位を取ります。
+- 色ペアと主戦略ごとの動的計画法、1枚交換、上位候補の焼きなましで探します。厳密解ではないので結果は真の最大値以下です。seed 0〜199で乱数だけを変えた2通りでは、試した全設定の最高値を400卓中5卓で下回り、差は最大0.13ptでした。1卓は4コアで約0.5秒です。[検証記録](data/trk/best_deck.md)
+- `value` は推定勝率、`mana` は色込みT4。足切りを通るデッキがない卓は `value` が −1 です。
 
 ## LLM で席0をピックする
 

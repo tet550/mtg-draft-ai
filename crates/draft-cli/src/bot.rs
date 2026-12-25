@@ -1,13 +1,14 @@
 //! TRK pick policies. Only the precomputed card table is shared between seats.
 use crate::trk::{NAMES, Sampler};
 use draft_core::{CardId, Draft, SEATS};
-use std::sync::LazyLock;
+use std::{cmp::Reverse, sync::LazyLock};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Policy {
     First,
     Alsa,
     Color,
+    Rate,
 }
 
 impl Policy {
@@ -16,6 +17,7 @@ impl Policy {
             "first" => Some(Self::First),
             "alsa" => Some(Self::Alsa),
             "alsa-color" => Some(Self::Color),
+            "rate" => Some(Self::Rate),
             _ => None,
         }
     }
@@ -58,6 +60,44 @@ pub(crate) static CARDS: LazyLock<Vec<Card>> = LazyLock::new(|| {
     assert!(rows.next().is_none());
     cards
 });
+
+// Measured take rates in 1/10000 for picks 1..14 of a round. Picks seen fewer
+// than 30 times reuse the latest earlier pick; every card has a first-pick rate.
+static TAKE: LazyLock<Vec<[u16; 14]>> = LazyLock::new(|| {
+    let mut rows = include_str!("../../../data/trk/pick_rates.tsv").lines();
+    let header: Vec<_> = rows.next().unwrap().split('\t').collect();
+    assert_eq!(
+        header[5..],
+        (1..=14).map(|k| format!("p{k}")).collect::<Vec<_>>()
+    );
+    let rates = NAMES
+        .lines()
+        .map(|name| {
+            let row: Vec<_> = rows.next().unwrap().split('\t').collect();
+            assert_eq!(row[0], name);
+            let mut take = [0; 14];
+            for k in 0..14 {
+                take[k] = match row[5 + k] {
+                    "" => take[k.checked_sub(1).expect("first-pick rate")],
+                    v => (v.parse::<f64>().unwrap() * 10_000.0).round() as u16,
+                };
+            }
+            take
+        })
+        .collect();
+    assert!(rows.next().is_none());
+    rates
+});
+
+/// Card most often taken at this pick of a round. Ties prefer the lower ALSA, then the lower ID.
+pub(crate) fn top_rate(pack: &[CardId], pick: usize) -> usize {
+    (0..pack.len())
+        .max_by_key(|&i| {
+            let id = pack[i] as usize;
+            (TAKE[id][pick], Reverse(CARDS[id].alsa), Reverse(id))
+        })
+        .unwrap()
+}
 
 #[derive(Default)]
 struct Pool([u16; 5]);
@@ -130,6 +170,9 @@ impl Bots {
     fn choose(&mut self, seat: usize, pack: &[CardId], step: usize) -> usize {
         if self.policy == Policy::First || pack.len() == 1 {
             return 0;
+        }
+        if self.policy == Policy::Rate {
+            return top_rate(pack, step % 14);
         }
         let factors = if self.policy == Policy::Color {
             self.pools[seat].factors(step)

@@ -15,7 +15,7 @@ pub(super) struct Projected {
 }
 
 impl Projected {
-    fn new(model: &'static Model, list: &[CardId], pair: usize) -> Self {
+    pub(super) fn new(model: &'static Model, list: &[CardId], pair: usize) -> Self {
         let ids: [CardId; 23] = list[..23].try_into().unwrap();
         let mut state = Self {
             model,
@@ -45,25 +45,41 @@ impl Projected {
         state
     }
 
-    fn replace(&self, old: CardId, id: CardId) -> f64 {
+    pub(super) fn replace(&self, old: CardId, id: CardId) -> f64 {
+        self.replace_as(old, id, None)
+    }
+
+    /// Like `replace`. With `Some((plan, gap))` it grades the deck as if
+    /// `plan` were the main plan and subtracts `gap` per source or payoff card
+    /// still missing for that plan.
+    pub(super) fn replace_as(&self, old: CardId, id: CardId, forced: Option<(usize, f64)>) -> f64 {
         let model = self.model;
         let a = &model.cards[old as usize];
         let b = &model.cards[id as usize];
         // Types shared by multiple cards survive removing any single copy.
         let types = (self.types & !a.types) | self.repeated | b.types;
-        let adjust = |counts: [u8; P], out: u16, input: u16| {
+        let adjust = |counts: [u8; P], out: u16, input: u16| -> [u8; P] {
             std::array::from_fn(|i| counts[i] - ((out >> i) & 1) as u8 + ((input >> i) & 1) as u8)
         };
-        let (logit, plan) = strategy(
-            model,
-            self.pair,
-            adjust(self.source, a.source, b.source),
-            adjust(self.payoff, a.payoff, b.payoff),
-            types,
-        );
+        let source = adjust(self.source, a.source, b.source);
+        let payoff = adjust(self.payoff, a.payoff, b.payoff);
+        let (logit, main) = strategy(model, self.pair, source, payoff, types);
+        let (plan, penalty) = match forced {
+            None => (main, 0.),
+            Some((plan, gap)) => {
+                let k = &model.plans[plan];
+                let have = if k.name == "federation" {
+                    types.count_ones() as u8
+                } else {
+                    source[plan]
+                };
+                let missing = k.source.saturating_sub(have) + k.payoff.saturating_sub(payoff[plan]);
+                (plan, gap * f64::from(missing))
+            }
+        };
         let sum = self.grades[plan] - u32::from(a.grade[plan][self.pair])
             + u32::from(b.grade[plan][self.pair]);
-        probability(model, logit, sum, self.curve.replace(old, id))
+        probability(model, logit, sum, self.curve.replace(old, id)) - penalty
     }
 
     pub(super) fn upgrade(&self, id: CardId) -> (f64, Option<usize>) {

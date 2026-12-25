@@ -53,6 +53,14 @@ fn main() {
             trk::preview(num(seed));
             Ok(())
         }
+        ["trk-best", seed] => {
+            maximize::best(num(seed));
+            Ok(())
+        }
+        ["trk-best-csv", seed, pods] => {
+            maximize::best_table(num(seed), positive(pods));
+            Ok(())
+        }
         ["trk-bot", seed, pods, rest @ ..] if rest.len() <= 1 => {
             bench(num(seed), num(pods), policy(rest));
             Ok(())
@@ -129,7 +137,7 @@ fn samples(rest: &[&str]) -> usize {
 
 fn usage() -> ! {
     eprintln!(
-        "Usage: draft-cli trk <seed> | trk-bot <seed> <pods> [policy] | trk-agent <seed> [policy] | trk-deck <seed> <seat> | trk-tempo <seed> <trials> | trk-max <seed> [samples] | trk-max-eval <seed> <pods> [samples] | trk-max-pick <seed> [samples] | trk-curve-table | trk-max-audit <seed> <pods> [samples] | trk-max-compare <seed> <pods> [samples]\ntrk-max commands accept --search legacy|ranked|swap|local|curve before seed (default curve)\npolicy: alsa-color (default), alsa, first\nsamples: 1..128 (default 8)"
+        "Usage: draft-cli trk <seed> | trk-bot <seed> <pods> [policy] | trk-agent <seed> [policy] | trk-deck <seed> <seat> | trk-tempo <seed> <trials> | trk-max <seed> [samples] | trk-max-eval <seed> <pods> [samples] | trk-max-pick <seed> [samples] | trk-curve-table | trk-max-audit <seed> <pods> [samples] | trk-max-compare <seed> <pods> [samples] | trk-best <seed> | trk-best-csv <seed> <pods>\ntrk-max commands accept --search legacy|ranked|swap|local|curve before seed (default curve)\npolicy: alsa-color (default), alsa, first, rate\nsamples: 1..128 (default 8)"
     );
     std::process::exit(2);
 }
