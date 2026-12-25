@@ -87,6 +87,7 @@ def load():
         ids = list(map(int, d["cards"].split()))
         splash = set(d["splash_colors"])
         decks[d["draft_id"], d["build_index"]] = {
+            "draft_id": d["draft_id"], "ids": ids,
             "main": d["main_colors"], "splash": d["splash_colors"], "games": 0,
             "cards": [i for i in ids if needs[i] & splash],
             "basics": sum("Basic" in cards[i]["type_line"] and cards[i]["produced_mana"][0] in splash for i in ids),
