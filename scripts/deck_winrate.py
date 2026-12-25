@@ -29,6 +29,7 @@ THEMES = {
     "ストレンジ・ニュー・ワールド": (r"differently named lands", lambda kind, text: "Land" in kind, "種類"),
 }
 LATE = 5  # 色マナがそろうのを、マナ総量のターンの何ターン後まで待つか
+HEAVY = 5  # マナカーブは、マナ総量がこれ以上のカードの枚数で測る
 
 
 def traits(card):
@@ -60,7 +61,7 @@ def main_colors(ids, cards):
 
 
 def features(ids, cards):
-    """色マナが遅れてもそろわず出せない見込みの枚数、40枚換算の土地の枚数、テーマごとの見返りと素材の枚数。"""
+    """色マナが遅れてもそろわず出せない見込みの枚数、40枚換算の土地と重いカードの枚数、テーマごとの見返りと素材の枚数。"""
     size, count = len(ids), Counter(ids)
     lands = [(set(cards[i]["sources"]), n) for i, n in count.items() if cards[i]["land"]]
     stuck = 0
@@ -74,8 +75,9 @@ def features(ids, cards):
     for k, (_, _, unit) in enumerate(THEMES.values()):
         themes.append(sum(n for i, n in count.items() if cards[i]["payoff"][k]))
         themes.append(sum(1 if unit == "種類" else n for i, n in count.items() if cards[i]["member"][k]))
-    # 14枚以下と19枚以上は試合が少ないため、15枚・18枚と同じ扱いにする。
-    return [stuck, min(18, max(15, sum(n for _, n in lands) * 40 / size)), *themes]
+    heavy = sum(n for i, n in count.items() if not cards[i]["land"] and cards[i]["turn"] >= HEAVY)
+    # 範囲の外は試合が少ないため、土地は15枚・18枚、重いカードは1枚・8枚と同じ扱いにする。
+    return [stuck, min(18, max(15, sum(n for _, n in lands) * 40 / size)), min(8, max(1, heavy * 40 / size)), *themes]
 
 
 def load_model():
@@ -113,11 +115,15 @@ def evaluate(ids, cards, model):
     total = sum(points.get(i, 0) for i in ids) * 40 / len(ids)
     out = [("カードの点数", total - model["deck_mean"] - own["mean"], ""),
            ("色の組", own["points"], "".join(COLORS[c] for c in colors))]
-    stuck, lands, *themes = features(ids, kinds)
+    stuck, lands, heavy, *themes = features(ids, kinds)
     for key, name, value, unit in (("stuck", "色の出やすさ", stuck, "色マナがそろわず出せない見込み"),
                                    ("lands", "土地の枚数", lands, "40枚換算")):
         m = model[key]
         out.append((name, m["points"] * (value - m["mean"]), f"{unit} {value:.1f}枚（平均 {m['mean']:.1f}枚）"))
+    slope = sum(model["heavy"][c] for c in colors) / max(1, len(colors))  # 主な色の平均
+    edge, same = {1: "以下", 8: "以上"}.get(heavy, ""), "同じ色" if colors in model["colors"] else "3色以上"
+    out.append(("マナカーブ", slope * (heavy - own["heavy"]),
+                f"{HEAVY}マナ以上 {heavy:.1f}枚{edge}（{same}のデッキの平均 {own['heavy']:.1f}枚）"))
     for k, (name, (_, _, unit)) in enumerate(THEMES.items()):
         m, (payoff, member) = model["themes"][name], themes[2 * k:2 * k + 2]
         if payoff:

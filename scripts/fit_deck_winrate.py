@@ -21,6 +21,7 @@ SHRINK = {"common": 2000, "uncommon": 600, "rare": 240, "mythic": 240}
 PAIRS = ["WU", "UB", "BR", "RG", "WG", "WB", "UR", "BG", "WR", "UG"]
 COMBOS = PAIRS + list("WUBRG")  # 色ごとの補正をする組: 2色10組と単色。3色以上は、補正しても予測が改善しない
 CARD_SHRINK, COMBO_SHRINK = 6000, 1000  # 色の組ごとの、カードの点数のずれと、組全体の差を0へ寄せる強さ
+HEAVY_SHRINK = 10000  # 重いカード1枚あたりの、色ごとの差を0へ寄せる強さ
 
 
 def read(name):
@@ -67,15 +68,24 @@ def fit():
     np.add.at(seen, (np.repeat(np.arange(len(games)), total), np.concatenate(drawn)), 1)
     count = np.array([np.bincount(ids, minlength=len(cards)) / len(ids) for ids in decks])[:, scored]
     raw = np.array([features(ids, kinds) for ids in decks])
-    # 主な色の組の番号。補正をしないデッキは、まとめて最後の番号にする。
-    combo = np.array([(COMBOS + [colors]).index(colors) for colors in (main_colors(ids, kinds) for ids in decks)])
+    main = [main_colors(ids, kinds) for ids in decks]
+    combo = np.array([(COMBOS + [colors]).index(colors) for colors in main])  # 組の番号。補正をしないデッキは最後の番号
+    # 組ごとの補正の出発点。単色は試合が少ないため、その色を含む2色4組の平均から始める。
+    start = np.eye(len(COMBOS) + 1, len(COMBOS))
+    for p, color in enumerate("WUBRG", len(PAIRS)):
+        start[p, :len(PAIRS)] = [(color in pair) / 4 for pair in PAIRS]
     played = np.bincount(deck)
-    payoff, member = raw[:, 2::2], raw[:, 3::2]
+    payoff, member = raw[:, 3::2], raw[:, 4::2]
     typical = (played @ (payoff * member)) / (played @ payoff)  # 見返りを採用したデッキの、素材の平均枚数
     center = np.average(raw[:, :2], axis=0, weights=played)
-    whole = np.column_stack([raw[:, :2] - center, payoff * (member - typical)])
-    # 最後の列は色の組ごとの定数。
-    x = np.column_stack([seen[:, scored], whole[deck].astype(np.float32), kept]) * kept[:, None]
+    heavy = np.array([np.average(raw[combo == p, 2], weights=played[combo == p]) for p in range(len(start))])
+    share = np.array([[(c in colors) / max(1, len(colors)) for c in "WUBRG"] for colors in main])
+    # デッキ全体の要素: 全体の平均、色の出やすさ、土地、シナジー、色の組、色ごとの重いカード
+    whole = np.column_stack([np.ones(len(decks)), raw[:, :2] - center, payoff * (member - typical), start[combo],
+                             share * (raw[:, 2] - heavy[combo])[:, None]])
+    whole_penalty = np.r_[0, np.ones(2 + len(THEMES)), np.full(len(COMBOS), COMBO_SHRINK), np.full(5, HEAVY_SHRINK)]
+    shared = 3 + len(THEMES)  # 色によらない要素の数。カードの点数を求めるときも、これらの影響を除く
+    x = np.column_stack([seen[:, scored], whole[deck, 1:shared].astype(np.float32)]) * kept[:, None]
 
     # 見た枚数・そのうちの土地・先後が同じ試合どうしで比べ、引きの偏りや試合の長さの影響を除く。
     land_seen = seen[:, [k["land"] for k in kinds]].sum(1).astype(int)
@@ -86,7 +96,6 @@ def fit():
     weight = np.maximum(np.bincount(cell, kept ** 2), 1e-9)
     means = np.add.reduceat(x[order] * kept[order, None], starts) / weight[:, None].astype(np.float32)
     x -= means[cell] * kept[:, None]
-    x[:, -1] = kept
     y = result - kept * (np.bincount(cell, kept * result) / weight)[cell]
 
     width = x.shape[1]
@@ -95,39 +104,42 @@ def fit():
         m = (fold == k) & (combo[deck] == p)
         part = x[m].astype(float)
         gram[k, p], cross[k, p] = part.T @ part, part.T @ y[m]
-    penalty = np.r_[[SHRINK[cards[i]["rarity"]] for i in scored], np.ones(whole.shape[1])]
-    own = np.r_[:size, width - 1]  # 色の組ごとに推定する列（カードと定数）
-    own_penalty = np.diag(np.r_[np.full(size, CARD_SHRINK), COMBO_SHRINK])
+    penalty = np.r_[[SHRINK[cards[i]["rarity"]] for i in scored], whole_penalty[1:shared]]
     draw = total.mean()
     usual = np.average(count, axis=0, weights=played)
-    value = np.column_stack([draw * (count - usual), whole, np.ones(len(decks))])
+    value = draw * (count - usual)
+    weight, won = np.bincount(deck, kept ** 2), np.bincount(deck, kept * result)
+    deck_fold = np.zeros(len(decks), int)
+    deck_fold[deck] = fold
 
-    def solve(columns, by_combo=False, without=None):
-        """全デッキ共通の点数と、それで説明しきれずに残った色の組ごとの差（0へ強く寄せる）。"""
+    def solve(used, by_combo=False, without=None):
+        """カードの点数、その色の組ごとの差、デッキ全体の要素（先頭から used 個）の点数と、全デッキの予測。"""
         use = [k for k in range(10) if k != without]
         a, b = gram[use].sum(0), cross[use].sum(0)
-        common, extra = np.zeros(width), np.zeros((len(COMBOS) + 1, width))
-        common[:columns] = np.linalg.solve(a.sum(0)[:columns, :columns] + np.diag(penalty[:columns]),
-                                           b.sum(0)[:columns])
-        for p, colors in enumerate(COMBOS if by_combo else ()):
-            if len(colors) == 1:  # 単色は試合が少ないため、その色を含む2色4組の平均を出発点にする
-                extra[p] = extra[[k for k, pair in enumerate(PAIRS) if colors in pair]].mean(0)
-            rest = b[p] - a[p] @ (common + extra[p])
-            extra[p, own] += np.linalg.solve(a[p][np.ix_(own, own)] + own_penalty, rest[own])
-        return common, extra
-
-    def score(common, extra):
-        return value @ common + (value * extra[combo]).sum(1)
+        # 1段階目: 引きの違いからカードの点数を求める。組ごとの差は、共通の点数で説明しきれずに残った分を0へ強く寄せる。
+        n = size + min(used, shared) - 1
+        points = np.linalg.solve(a.sum(0)[:n, :n] + np.diag(penalty[:n]), b.sum(0)[:n])
+        change = np.zeros((len(start), size))
+        for p in range(len(COMBOS) if by_combo else 0):
+            change[p] = start[p, :p] @ change[:p]
+            rest = b[p, :size] - a[p, :size, :n] @ points - a[p, :size, :size] @ change[p]
+            change[p] += np.linalg.solve(a[p, :size, :size] + CARD_SHRINK * np.eye(size), rest)
+        # 2段階目: カードの点数で説明しきれないデッキの勝率の差から、デッキ全体の要素の点数を求める。
+        score = value @ points[:size] + (value * change[combo]).sum(1)
+        m, y = deck_fold != without, won - weight * score
+        part = np.linalg.solve((whole[m, :used].T * weight[m]) @ whole[m, :used] + np.diag(whole_penalty[:used]),
+                               whole[m, :used].T @ y[m])
+        return points[:size], change, part, score + whole[:, :used] @ part
 
     # 推定に使っていないドラフトでの当たり具合。区分の偏りが小さい50試合以上のプレイヤーで測る。
     test = kept >= KEPT["50"]
     margin = lambda v: 1.96 * np.sqrt((np.bincount(drafts[test], v) ** 2).sum())
     rows, before = [], None
-    for name, *stage in (("カードの点数だけ", size), ("+ 色の出やすさ", size + 1), ("+ 土地の枚数", size + 2),
-                         ("+ シナジー", width - 1), ("+ 色の組", width - 1, True)):
+    for name, *stage in (("カードの点数だけ", 1), ("+ 色の出やすさ", 2), ("+ 土地の枚数", 3), ("+ シナジー", shared),
+                         ("+ 色の組", shared + len(COMBOS), True), ("+ マナカーブ", whole.shape[1], True)):
         guess = np.zeros(len(games))
         for k in range(10):
-            guess[fold == k] = score(*solve(*stage, without=k))[deck[fold == k]]
+            guess[fold == k] = solve(*stage, without=k)[-1][deck[fold == k]]
         guess -= guess[test].mean()
         g, r = (kept * guess)[test], result[test]
         slope = (g @ r) / (g @ g)
@@ -155,20 +167,22 @@ def fit():
                      f"{(average + actual) * 100:.1f}% ±{error * 100:.1f}"))
     print(table(("予測の順位", "試合数", "予測", "実際"), rows))
 
-    common, extra = (v * slope * 100 for v in solve(width - 1, True))
-    points, change = common[:size] * draw / 40, extra[:, :size] * draw / 40
+    points, change, part, _ = (v * slope * 100 for v in solve(whole.shape[1], True))
+    shift = np.average((value * change[combo]).sum(1) + whole[:, shared:] @ part[shared:], weights=played)
+    points, change = points * draw / 40, change * draw / 40
+    offset = start @ part[shared:shared + len(COMBOS)] - shift  # 組全体の差。全デッキの平均を0にする
     number = lambda v: round(float(v), 3)
     item = lambda p, m: {"points": number(p), "mean": number(m)}
     model = {"average": number(average * 100), "deck_mean": number(40 * usual @ points),
              "cards": {cards[i]["name"]: number(p) for i, p in zip(scored, points)},
-             "stuck": item(common[size], center[0]), "lands": item(common[size + 1], center[1]),
-             "themes": {t: item(p, m) for t, p, m in zip(THEMES, common[size + 2:], typical)}, "colors": {}}
-    shift = np.average((value * extra[combo]).sum(1), weights=played)  # 全デッキの平均を0にする
+             "stuck": item(part[1], center[0]), "lands": item(part[2], center[1]),
+             "heavy": {color: number(p) for color, p in zip("WUBRG", part[-5:])},
+             "themes": {t: item(p, m) for t, p, m in zip(THEMES, part[3:], typical)}, "colors": {}}
     for p, colors in enumerate(COMBOS + ["他"]):
         mean = np.average(count[combo == p], axis=0, weights=played[combo == p])
         # points はその組の平均的なデッキでの差、cards は共通の点数に足すカードごとの差。
-        model["colors"][colors] = item(extra[p, -1] + 40 * (mean - usual) @ change[p] - shift, 40 * mean @ change[p]) | {
-            "cards": {cards[i]["name"]: number(v) for i, v in zip(scored, change[p]) if number(v)}}
+        model["colors"][colors] = item(offset[p] + 40 * (mean - usual) @ change[p], 40 * mean @ change[p]) | {
+            "heavy": number(heavy[p]), "cards": {cards[i]["name"]: number(v) for i, v in zip(scored, change[p]) if number(v)}}
     MODEL.write_text(json.dumps(model, ensure_ascii=False, indent=1) + "\n", encoding="utf8", newline="\n")
 
 
