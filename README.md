@@ -20,6 +20,8 @@ python3 scripts/deck_winrate.py デッキ.txt
 python3 scripts/fetch_trk.py
 # 日英のカードテキストなどを Scryfall から取得（cards.txt が必要）
 python3 scripts/fetch_cards.py
+# 手番ごとの取得率（元CSVが必要）
+python3 scripts/pick_rates.py
 python3 -m unittest discover -s scripts
 ```
 
@@ -39,6 +41,7 @@ python3 -m unittest discover -s scripts
 | `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
 | `games.csv.gz` | 221,574 | draft_id, build_index, match_number, game_number, on_play, won, hand, drawn |
 | `deck_model.json` | - | デッキ評価関数の点数。`scripts/fit_deck_winrate.py` で推定 |
+| `pick_rates.csv` | 341 | id, name, seen, taken, rate, p1〜p14 |
 
 - `cards` と `picks` は空白区切りのカードID。同じカードは枚数分繰り返します。
 - **cards.json**: Scryfall の英語版。`id` と `name` は `cards.txt` と同じで、ほかは [Scryfall の項目名](https://scryfall.com/docs/api/cards)のまま（マナコスト、タイプ、テキスト、色、キーワード、レアリティ、P/T、出せるマナなど）。TRK 311枚と、パックに入るボーナスシート SDS 30枚。複数の版があるカードは番号が最小の版です。
@@ -50,6 +53,7 @@ python3 -m unittest discover -s scripts
 - **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。`player_games`・`player_win_rate` は17Landsが付けたプレイヤーの試合数と勝率の区分。
 - **decks**: 使用したメインデッキ（基本土地を含む）。同じドラフトで組み替えると `build_index` が変わります。サイドボードは `picks` とデッキの差分です。色は17Landsの判定で、main が主な色、splash がタッチ色（WUBRG順、空はタッチなし）。
 - **games**: 1行1試合。`on_play` は1が先攻、0が後攻。`won` は1が勝ち。`hand` は初手、`drawn` は通常のドローで見たメインデッキのカードID。`draft_id` と `build_index` で decks に対応します。
+- **pick_rates**: パックにあったカードを、プレイヤーが取った割合。元CSVの全ピック（1,724,194回）から数えました。`seen` はパックにあった回数（同じカードが複数枚あっても1回）、`taken` は取った回数、`rate` は全体の割合、`p1`〜`p14` はラウンド内の手番ごとの割合です。パックにあった回数が30回未満の手番は空欄です。
 
 ### 元データの注意点
 
