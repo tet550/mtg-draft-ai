@@ -14,8 +14,16 @@ from deck_stats import COLORS, DATA, PAIRS, ja, load, table
 MIN_GAMES = 300
 
 
+def hand(game):
+    return set(map(int, game["hand"].split()))
+
+
+def later(game):
+    return set(map(int, game["drawn"].split())) - hand(game)
+
+
 def seen(game):
-    return set(map(int, game["seen"].split()))
+    return hand(game) | later(game)
 
 
 def played(game):
@@ -56,6 +64,36 @@ def adoption(cards, decks):
     return lambda pair, i: counts[pair][i] / sizes[pair]
 
 
+def mana_values(cards, games):
+    """マナ総量ごとに、組平均との差を引いた時期別に集計する。"""
+    land = {i for i, c in enumerate(cards) if "Land" in c["type_line"]}
+    bucket = [min(6, max(1, int(c["cmc"]))) for c in cards]
+    games = [g for g in games if g["main"] in PAIRS]
+    kinds = (("引いた試合", seen), ("初手にあった試合", hand), ("後から引いた試合", later), ("採用した全試合", played))
+    rows = []
+    for scope, allowed in (("全カード", lambda i: True), ("コモン", lambda i: cards[i]["rarity"] == "common")):
+        for name, select in kinds:
+            base = defaultdict(lambda: [0.0, 0])
+            sums = defaultdict(lambda: [0.0, 0])
+            for g in games:
+                value = g["y"] - g["expected"]
+                for i in select(g) - land:
+                    cells = [base[g["main"]]]
+                    if allowed(i):
+                        cells.append(sums[bucket[i], g["main"], g["draft_id"]])
+                    for cell in cells:
+                        cell[0] += value
+                        cell[1] += 1
+            row = []
+            for b in range(1, 7):
+                drafts = [(s - base[p][0] / base[p][1] * n, n) for (k, p, _), (s, n) in sums.items() if k == b]
+                total = sum(n for _, n in drafts)
+                diff = sum(s for s, _ in drafts) / total
+                row.append(f"{diff * 100:+.1f} ±{196 * sqrt(sum((s - diff * n) ** 2 for s, n in drafts)) / total:.1f}")
+            rows.append((f"{scope}・{name}", *row))
+    return table(("マナ総量", "0〜1", "2", "3", "4", "5", "6以上"), rows)
+
+
 def rows_for(ids, color, cards, names, result, used):
     pairs = [p for p in PAIRS if color in p]
     rows = []
@@ -71,7 +109,7 @@ def rows_for(ids, color, cards, names, result, used):
     return table((f"{ja(color)}のカード", "コスト", *map(ja, pairs), "p値"), rows)
 
 
-def report(cards, names, mono, result, used):
+def report(cards, games, names, mono, result, used):
     out = ["# カードを引いた試合の勝率（色の組別）\n",
            "`python3 scripts/card_winrate.py` で生成。カード名の一部を渡すと任意の単色カードを表示します"
            "（例 `python3 scripts/card_winrate.py プラズマ連鎖`）。\n",
@@ -125,6 +163,9 @@ def report(cards, names, mono, result, used):
             ids = [i for _, color, i in strong if color == c]
             if ids:
                 out.append(rows_for(ids, c, cards, names, result, used))
+    out.append("## マナ総量による影響\n\n土地以外の全カード（多色・無色を含む）を、同じ組・同じ集計方法の平均と比べた差。"
+               "マナ総量はカードに書かれた値で、軽減は反映しません。「後から引いた」は初手になかったカードです。\n")
+    out.append(mana_values(cards, games))
     return "\n".join(out)
 
 
@@ -141,7 +182,7 @@ def main():
             if hits:
                 print(rows_for(hits, c, cards, names, result, used))
         return
-    text = report(cards, names, mono, result, used)
+    text = report(cards, games, names, mono, result, used)
     if deck:
         text = "【--deck: デッキに採用した全試合で集計。以下の「引いた」「見た」は「採用した」と読み替え】\n\n" + text
     else:
