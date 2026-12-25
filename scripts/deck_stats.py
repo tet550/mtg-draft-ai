@@ -163,6 +163,16 @@ def report(cards, games, decks):
                  percent(sum(bool(v["splash"]) for v in d) / len(d)))
                 for a, key, x, d in sorted(rows, key=lambda r: -r[0][0])]
 
+    out.append("## 単色\n\n主な色が1色のデッキ。\n")
+    rows = []
+    for label, test in [(ja(c), lambda d, c=c: d["main"] == c) for c in COLORS] + [
+            ("全色・タッチなし", lambda d: len(d["main"]) == 1 and not d["splash"]),
+            ("全色・タッチあり", lambda d: len(d["main"]) == 1 and bool(d["splash"]))]:
+        x, d = [g for g in games if test(g["deck"])], [d for d in decks if test(d)]
+        rows.append((label, f"{len(d):,}", f"{len(x):,}", show(rate(x)), show(adjusted(x, overall)),
+                     percent(sum(bool(v["splash"]) for v in d) / len(d))))
+    out.append(table(("主な色", "デッキ数", "試合数", "勝率", "補正勝率", "タッチあり"), rows))
+
     out.append("## 2色の組み合わせ\n\n補正勝率順。タッチの有無は問いません。\n")
     out.append(table(header, combos(PAIRS)))
     out.append("## 3色の組み合わせ\n\n3色とも主な色のデッキ。補正勝率順。\n")
