@@ -1,19 +1,20 @@
 """土地1枚の価値を、同じデッキの中の引きの違いから計算し、archive/land_value.md に出力する（NumPyが必要）。"""
+from collections import Counter
+from multiprocessing import Pool
 from pathlib import Path
+import random
 import sys
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from deck_winrate import evaluate, load_model, main_colors, traits
+from deck_winrate import evaluate, features, land_terms, load_model, main_colors, traits
 from fit_deck_winrate import KEPT, PAIRS, load, read, table
+from land_draws import DECKS, HANDS, LANDS, MULLIGAN, WEIGHTS, opening_hands, states, win_rates
 
-DECKS = (15, 16, 17, 18)  # 集計するデッキの土地の枚数
-LANDS = (14, 15, 16, 17, 18)  # 勝率を計算する土地の枚数
-HANDS = (2, 3, 4)  # 別々に計算する初手の土地の枚数。ほかの初手には、全部の初手をまとめた割合を使う
-LIBRARY, SEEN = 33, 19  # 初手を除いた枚数と、見た土地の枚数の上限
-WEIGHTS = (0, 2.6, 2.8, 3.0, 3.2, 3.4, 9)  # 土地以外の平均マナ総量の区切り
 REPEATS = 40  # 誤差を求めるために、ドラフトを選び直して計算する回数
+MULLIGANS = {"BO1": .12, "BO3": .40}  # 形式ごとの、土地が1枚多いとマリガンが減る分（全体は MULLIGAN）
+POOLS = 1200  # 土地の枚数を選び直すドラフトの数
 # 基本土地以外の土地の種類と、テキストの特徴
 KINDS = {"タップインの2色土地（アンドリアなど）": "This land enters tapped.\n",
          "ライフ2点でアンタップの2色土地（血の墓所など）": "you may pay 2 life",
@@ -21,87 +22,59 @@ KINDS = {"タップインの2色土地（アンドリアなど）": "This land e
          "ほかに土地が2枚あればアンタップの土地（Q連続体など）": "unless you control two or more other lands",
          "未踏領域": "Search your library for a basic land card, put it onto the battlefield tapped"}
 
-
-def shift(x):
-    """土地を1枚引いて、見た土地が1枚増えた状態へ移す。"""
-    return np.concatenate([np.zeros_like(x[..., :1]), x[..., :-1]], -1)
-
-
-def land_chance(lands, draws, rate):
-    """次の1枚が土地である確率。rate は、占術や土地を探すカードの分の補正。"""
-    left = np.asarray(lands)[..., None] - np.arange(SEEN)
-    return np.clip(np.asarray(rate)[..., None] * left / (LIBRARY - draws), 0, 1)
+CARDS, _, MODEL = load_model()
+TRAITS = [traits(c) for c in CARDS]
+LAND = np.array([k["land"] for k in TRAITS])
+BASIC = {k["sources"]: i for i, (c, k) in enumerate(zip(CARDS, TRAITS)) if "Basic" in c["type_line"]}
 
 
-def playing(ended, start, rate):
-    """ドロー枚数・見た土地ごとの、まだ続いている試合の数。引いた順番の記録はないので、終わった試合を除きながら順に求める。"""
-    now, out, drawn = start, [], 0
-    for draws in range(LIBRARY):
-        out.append(now)
-        if draws == LIBRARY - 1:
-            break
-        now = now - ended[..., draws, :]
-        land = now * land_chance(DECKS, draws, rate[..., None])
-        drawn, now = drawn + land.sum((-1, -2)), now - land + shift(land)
-    return np.stack(out, -2).sum(-3), drawn
+def winrate(ids):
+    return evaluate(ids, CARDS, MODEL)[0]
 
 
-def smooth(x):
-    """となりの状態（ドロー枚数・見た土地が1枚違い）との平均。"""
-    for axis in (-1, -2):
-        x = np.moveaxis(x, axis, -1)
-        x = np.moveaxis((shift(x) + 2 * x + shift(x[..., ::-1])[..., ::-1]) / 4, -1, axis)
-    return x
+def best_by_lands(job):
+    """実際のピックから、土地の枚数ごとに呪文と基本土地を選び直したときの、評価関数の値。デッキの平均マナ総量も返す。"""
+    deck, picks = job
+    colors = main_colors(deck, TRAITS)
+    own = MODEL["colors"][colors]["cards"]
+    points = [MODEL["cards"].get(c["name"], 0) + own.get(c["name"], 0) for c in CARDS]
+    # 主な色だけで唱えられるカードと、実際に使ったカードを候補にする。
+    spells = Counter(i for i in picks if all(set(s) & set(colors) for s in TRAITS[i]["needs"])) | Counter(deck)
+    spells = {i: n for i, n in spells.items() if not LAND[i]}
 
+    def swap(ids, more):
+        """最もよい1枚の入れ替え。more は土地の枚数の増減。"""
+        count = Counter(ids)
+        low = sorted((i for i in count if not LAND[i]), key=lambda i: points[i])[:9]
+        high = sorted((i for i in spells if spells[i] > count[i]), key=lambda i: -points[i])[:9]
+        lands = [BASIC[c] for c in colors]
+        held = [i for i in lands if count[i]]
+        best = -np.inf, ids
+        for takes, adds in {-1: [(held, high)], 0: [(low, high), (held, lands)], 1: [(low, lands)]}[more]:
+            for take in takes:
+                for add in adds:
+                    if take != add:
+                        new = list(ids)
+                        new[new.index(take)] = add
+                        best = max(best, (winrate(new), new))
+        return best
 
-def win_rates(count, opening):
-    """土地の枚数を LANDS にしたときの勝率（%）。count の軸は、反復・先後・初手の土地・デッキの土地・勝敗・ドロー枚数・見た土地。"""
-    hand = np.arange(8)
-    begin = np.zeros(count.shape[:4] + (SEEN,))
-    begin[:, :, hand, :, hand] = count.sum((-1, -2, -3)).transpose(2, 0, 1, 3)
-    drawn = (count * (np.arange(SEEN) - hand[:, None, None, None, None])).sum((-1, -2, -3, -4))
-    pick = lambda x: np.concatenate([x[:, :, HANDS], x.sum(2, keepdims=True)], 2)
-    count, begin, drawn = pick(count), pick(begin), pick(drawn)
-    ended = count.sum(-3)
+    def improve(ids):
+        """土地の枚数を変えずに、上がらなくなるまで入れ替える。"""
+        value = winrate(ids)
+        while (new := swap(ids, 0))[0] > value + 1e-6:
+            value, ids = new
+        return value, ids
 
-    # 引いた土地の合計が実際と合うように、次の1枚が土地である確率を補正する。
-    rate = np.ones(drawn.shape)
-    slope = (playing(ended, begin, rate)[1] - playing(ended, begin, rate * .95)[1]) / .05
-    for _ in range(4):
-        rate = rate - (playing(ended, begin, rate)[1] - drawn) / slope
-    alive = np.maximum(playing(ended, begin, rate)[0], ended.sum(-3))
-
-    # 各状態で試合が負け・勝ちで終わる割合。試合の少ない状態だけ、まわりの状態の平均へ寄せる。
-    near = smooth(smooth(alive))
-
-    def chance(x):
-        row = x.sum(-1, keepdims=True) / np.maximum(alive.sum(-1, keepdims=True), 1e-9)
-        return (x + 30 * (smooth(smooth(x)) + 3 * row) / (near + 3)) / (alive + 30)
-
-    lose, win = (chance(count[..., k, :, :].sum(-3)) for k in (0, 1))
-    total = np.maximum(lose + win, 1)
-    lose, win = lose / total, win / total
-
-    rates = []
-    for k, lands in enumerate(LANDS):
-        value = win[..., -1, :] / np.maximum(win[..., -1, :] + lose[..., -1, :], 1e-9)
-        for draws in range(LIBRARY - 2, -1, -1):
-            p = land_chance(lands, draws, rate)
-            ahead = np.concatenate([value[..., 1:], value[..., -1:]], -1)
-            value = win[..., draws, :] + (1 - win - lose)[..., draws, :] * (p * ahead + (1 - p) * value)
-        by_hand = np.stack([value[:, :, HANDS.index(h) if h in HANDS else len(HANDS), h] for h in hand], -1)
-        rates.append((by_hand * opening[:, k]).sum(-1).mean(-1))
-    return np.stack(rates, -1) * 100
-
-
-def hands(on_play, hand, lands, select):
-    """先後ごと、土地の枚数ごとの、初手の土地の枚数の分布。16枚と17枚は実測で、ほかは2つの比を延ばして求める。"""
-    share = []
-    for o in (0, 1):
-        few, many = (np.log(np.bincount(hand[m], minlength=8) / m.sum() + 1e-5)
-                     for m in (select & (on_play == o) & (lands == n) for n in (16, 17)))
-        share.append([np.exp(few + (many - few) * (n - 16)) for n in LANDS])
-    return np.array(share) / np.sum(share, axis=-1, keepdims=True)
+    start = sum(LAND[deck])
+    value, first = improve(deck)
+    out = {start: value}
+    for more in (-1, 1):
+        lands, ids = start, first
+        while DECKS[0] <= lands + more <= DECKS[-1]:
+            lands += more
+            out[lands], ids = improve(swap(ids, more)[1])
+    return features(first, TRAITS)[2], *(out[n] for n in DECKS)
 
 
 def effects(x, y, drafts):
@@ -117,158 +90,164 @@ def show(value, error):
 
 
 def main():
-    cards, _, model = load_model()
+    rng = random.Random(0)
     games, decks = load()
-    kinds = [traits(c) for c in cards]
-    land = np.array([k["land"] for k in kinds])
-    mana = np.array([c["cmc"] for c in cards])
-    count = np.array([np.bincount(ids, minlength=len(cards)) for ids in decks])
-    lands, forty = count @ land, count.sum(1) == 40
-    average = count @ (~land * mana) / (count @ ~land)
-    main = np.array([main_colors(ids, kinds) for ids in decks])
-    known, own = [], []  # 評価関数の値から土地の枚数・色の出やすさを除いた分と、呪文の点数の平均
+    count = np.array([np.bincount(ids, minlength=len(CARDS)) for ids in decks])
+    average = np.array([features(ids, TRAITS)[2] for ids in decks])
+    lands = count @ LAND
+    known, own = [], []  # 評価関数の値から土地の枚数を除いた分と、呪文の点数の平均
     for ids in decks:
-        winrate, parts, points = evaluate(ids, cards, model)
-        part = dict((name, p) for name, p, _ in parts)
-        known.append(winrate - model["average"] - part["土地の枚数"] - part["色の出やすさ"])
-        own.append(np.mean([points[i] for i in ids if not land[i]]))
+        value, parts, points = evaluate(ids, CARDS, MODEL)
+        known.append(value - MODEL["average"] - next(p for name, p, _ in parts if name == "土地の枚数"))
+        own.append(np.mean([points[i] for i in ids if not LAND[i]]))
     known, own = np.array(known), np.array(own)
 
     deck = np.array([g["deck"] for g in games])
     drafts = np.unique([g["draft_id"] for g in games], return_inverse=True)[1]
-    on_play, won = (np.array([int(g[key]) for g in games]) for key in ("on_play", "won"))
     best_of_3 = np.array([g["player"][0] == "TradDraft" for g in games])
-    special = np.array([[text in c["oracle_text"] and k["land"] for text in KINDS.values()] for c, k in zip(cards, kinds)])
-    seen = [(np.array(g["hand"].split(), int), np.array(g["drawn"].split(), int)) for g in games]
-    hand, drawn, draws = (np.array(x) for x in zip(*((land[h].sum(), land[d].sum(), len(d)) for h, d in seen)))
-    found = np.array([special[np.concatenate(pair)].sum(0) for pair in seen])
-    used = (forty & np.isin(lands, DECKS))[deck] & (draws < LIBRARY)
-
-    shape = (2, 8, len(DECKS), 2, LIBRARY, SEEN)
-    cell = np.ravel_multi_index((on_play, hand, np.clip(lands[deck] - 15, 0, 3), won, np.minimum(draws, LIBRARY - 1),
-                                 hand + drawn), shape)
+    seen = [np.array((g["hand"] + " " + g["drawn"]).split(), int) for g in games]
+    hand = np.array([LAND[list(map(int, g["hand"].split()))].sum() for g in games])
+    state = states(games, decks, LAND)
+    used = state >= 0
     again = np.random.default_rng(0).poisson(1, (REPEATS, drafts.max() + 1)).astype(float)
     again = np.concatenate([np.ones((1, again.shape[1])), again])
 
-    def value(select, opening):
+    def value(select, opening, mulligan):
         """平均的な呪文1枚の代わりに土地を入れたときの差（15枚目〜18枚目）を、カードの点数に直した値と95%誤差。"""
         m = select & used
-        counts = np.stack([np.bincount(cell[m], w[drafts[m]], np.prod(shape)).reshape(shape) for w in again])
-        steps = np.diff(win_rates(counts, opening), axis=1)
-        return steps[0] + own[deck[m]].mean(), 1.96 * steps[1:].std(0)
+        steps = np.diff(win_rates(state[m], again[:, drafts[m]], opening), axis=1)
+        return steps[0] + mulligan + own[deck[m]].mean(), 1.96 * steps[1:].std(0)
 
     kept = np.array([KEPT[g["player"][1]] for g in games], float)
     result = np.array([g["y"] - g["expected"] for g in games])
     rest = result - kept * known[deck] / 100
-    opening = hands(on_play, hand, lands[deck], used)
-    rows, compare, start, centers, values = [], [], [], [], []
-    for low, high in zip(WEIGHTS, WEIGHTS[1:]):
-        name = f"{high}未満" if not low else f"{low}以上" if high == 9 else f"{low}〜{high}"
-        m = used & (average[deck] >= low) & (average[deck] < high)
-        v, e = value(m, opening)
-        centers.append(average[deck[m]].mean())
-        values.append(v)
+    opening = opening_hands(state[used])
+    names = [f"{high}未満" if not low else f"{low}以上" if high == 9 else f"{low}〜{high}" for low, high in zip(WEIGHTS, WEIGHTS[1:])]
+    group = np.searchsorted(WEIGHTS, average, side="right") - 1
+    rows, compare, start = [], [], []
+    for k, name in enumerate(names):
+        m = used & (group[deck] == k)
+        v, e = value(m, opening, MULLIGAN)
         rows.append((name, f"{m.sum():,}", *map(show, v, e)))
         # 点数0の呪文と入れ替えたときの、16枚と17枚の差
         n = m & (kept > 0) & np.isin(lands[deck], (16, 17))
         x = np.column_stack([kept * (lands[deck] == 16), kept])[n]
-        compare.append((name, show(-v[2], e[2]), show(*(z[0] for z in effects(x, rest[n], drafts[n])))))
+        model = np.dot(MODEL["lands"][1:], land_terms(16, average[deck[m]].mean()))
+        compare.append((name, show(-v[2], e[2]), f"{model:+.1f}", show(*(z[0] for z in effects(x, rest[n], drafts[n])))))
         n = m & (kept > 0) & np.isin(hand, HANDS)
         start.append((name, *map(show, *effects((kept[:, None] * (hand[:, None] == HANDS))[n], rest[n], drafts[n]))))
-    for name, m in (("全デッキ", used), ("BO1", ~best_of_3), ("BO3", best_of_3)):
-        rows.append((name, f"{(m & used).sum():,}", *map(show, *value(m, hands(on_play, hand, lands[deck], used & m)))))
+    rows.append(("全デッキ", f"{used.sum():,}", *map(show, *value(used, opening, MULLIGAN))))
+    for name, m in (("BO1", ~best_of_3), ("BO3", best_of_3)):
+        rows.append((name, f"{(m & used).sum():,}", *map(show, *value(m, opening_hands(state[m & used]), MULLIGANS[name]))))
 
     # 基本土地以外の土地: 同じデッキで土地を同じ枚数引いた試合どうしの、どの土地を引いたかの違いから、基本土地との差を求める。
+    special = np.array([[text in c["oracle_text"] and k["land"] for text in KINDS.values()] for c, k in zip(CARDS, TRAITS)])
+    found, total = np.array([special[ids].sum(0) for ids in seen]), np.array([LAND[ids].sum() for ids in seen])
     m = used & (kept > 0)
-    chance = ((hand + drawn) / lands[deck])[:, None] * (count @ special)[deck]
-    per_copy = (7 + draws[m]).mean() / 40  # 1試合で見る割合。引いたときの差を、デッキに1枚入れたときの差に直す
+    chance = (total / lands[deck])[:, None] * (count @ special)[deck]
+    per_copy = np.mean([len(ids) for ids, x in zip(seen, m) if x]) / 40  # 引いたときの差を、デッキに1枚入れたときの差に直す
     v, e = effects(((found - chance) * kept[:, None])[m], result[m], drafts[m])
     other = []
     for k, name in enumerate(KINDS):
-        points = [model["cards"][c["name"]] for c, is_kind in zip(cards, special[:, k]) if is_kind]
-        scope = f"{min(points):+.1f}〜{max(points):+.1f}" if len(points) > 1 else f"{points[0]:+.1f}"
-        other.append((name, len(points), f"{(count @ special[:, k] > 0).sum():,}", show(v[k] * per_copy, e[k] * per_copy), scope))
+        holders, change = np.flatnonzero(count @ special[:, k]), []
+        for i in rng.sample(list(holders), 1000):
+            basics = [c for c in decks[i] if c in BASIC.values()]
+            if basics:
+                new = list(decks[i])
+                new[new.index(rng.choice([c for c in new if special[c, k]]))] = rng.choice(basics)
+                change.append(winrate(decks[i]) - winrate(new))
+        other.append((name, special[:, k].sum(), f"{len(holders):,}", show(v[k] * per_copy, e[k] * per_copy), f"{np.mean(change):+.1f}"))
 
-    # 実際のピックで有利な枚数: 主な2色で唱えられる呪文を点数順に並べ、土地と入れ替わる23〜25番目の呪文と比べる。
-    # 評価関数の一律の値を使った場合とも比べる。
-    values = np.array(values)
-    picks = {d["draft_id"]: np.array(d["picks"].split(), int) for d in read("drafts")}
-    source = {g["deck"]: g["draft_id"] for g in games}
-    chosen = []
-    for k in np.flatnonzero(forty & np.isin(lands, (16, 17)) & np.isin(main, PAIRS)):
-        pool = np.maximum(np.bincount(picks[source[k]], minlength=len(cards)), count[k])
-        change = model["colors"][main[k]]["cards"]
-        points = sorted((model["cards"][cards[i]["name"]] + change.get(cards[i]["name"], 0)
-                         for i in np.flatnonzero(pool * ~land) if all(set(c) & set(main[k]) for c in kinds[i]["needs"])
-                         for _ in range(pool[i])), reverse=True)
-        points += [-9] * (25 - len(points))  # 唱えられる呪文が足りないデッキは、土地を減らせない
-        at = [np.interp(average[k], centers, v) for v in values.T]
-        for p in (at, [model["lands"]["points"]] * 4):
-            gain = {17: 0, 16: points[23] - p[2], 18: p[3] - points[22]}
-            gain[15] = gain[16] + points[24] - p[1]
-            chosen.append((average[k], points[23], max(gain, key=gain.get), gain[16], gain[15] - gain[16]))
-    chosen = np.array(chosen).reshape(-1, 2, 5)
-    best = []
-    for name, low, high in [(row[0], low, high) for row, low, high in zip(rows, WEIGHTS, WEIGHTS[1:])] + [("全デッキ", 0, 9)]:
-        m = (chosen[:, 0, 0] >= low) & (chosen[:, 0, 0] < high)
-        best.append((name, f"{m.sum():,}", *(f"{np.median(chosen[m, 0, k]):+.1f}" for k in (1, 4, 3)),
-                     *(f"{(chosen[m, 0, 2] == n).mean():.0%}" for n in DECKS)))
-    best.append(("評価関数の一律の値で選んだ場合", f"{len(chosen):,}", "", "", "",
-                 *(f"{(chosen[:, 1, 2] == n).mean():.0%}" for n in DECKS)))
+    # 実際のピックで有利な枚数: ドラフトごとに最も多く使ったデッキから始めて、土地の枚数ごとに選び直す。
+    picks = {d["draft_id"]: list(map(int, d["picks"].split())) for d in read("drafts")}
+    played, most = Counter(g["deck"] for g in games), {}
+    for g in games:
+        if played[g["deck"]] > played[most.get(g["draft_id"])]:
+            most[g["draft_id"]] = g["deck"]
+    jobs = [(decks[k], picks[draft]) for draft, k in sorted(most.items())
+            if len(decks[k]) == 40 and lands[k] in (16, 17) and main_colors(decks[k], TRAITS) in PAIRS]
+    with Pool() as pool:
+        chosen = np.array(pool.map(best_by_lands, rng.sample(jobs, POOLS), 10))
+    value = chosen[:, 1:]
+    right, best = np.array(DECKS)[value.argmax(1)], []
+    for name, m in [(name, np.searchsorted(WEIGHTS, chosen[:, 0], side="right") - 1 == k) for k, name in enumerate(names)] + \
+            [("全デッキ", value[:, 0] > 0)]:
+        best.append((name, f"{m.sum():,}", *(f"{np.median(value[m, k] - value[m, 2]):+.1f}" for k in (0, 1, 3)),
+                     *(f"{(right[m] == n).mean():.0%}" for n in DECKS)))
+    loss = [(value.max(1) - value[:, k].max(1)).mean() for k in ([1], [2], [1, 2])]  # 16枚、17枚、よいほうを選んだときの損
+
+    a, b, c = MODEL["lands"][1:]
     out = [
         "# 土地1枚の価値\n",
         "`python3 archive/land_value.py` で生成（NumPyが必要）。17Lands利用者の8人ドラフトから、土地15〜18枚の40枚デッキを使った"
         f" {used.sum():,}試合を集計しました。\n",
         "- 価値は、[評価関数](../docs/deck_winrate.md)のカードの点数と同じ単位です。例えば「17枚目の土地が −0.7」なら、"
-        "その土地を −0.7点の呪文に替えても勝率は変わりません。\n"
+        "その土地を −0.7点の呪文に替えても勝率は変わりません。デッキに入っている呪文の平均は約0点です。\n"
         "- 平均マナ総量は、土地以外のカードの平均です。\n"
         "- 勝率の差の単位はポイント、±は95%信頼区間（同じドラフトの試合をまとめて計算）です。\n",
         "## 分かったこと\n",
-        "- **土地の枚数は、16枚か17枚の選択と考えて問題ありません。** 試合の98%が16枚か17枚のデッキで、"
-        "計算でも8割以上のデッキでこのどちらかが有利でした。\n"
         "- **土地1枚の価値は、デッキが重いほど高くなります。** 17枚目の土地は、平均マナ総量2.6未満のデッキでは −1.5点、"
-        "3.4以上では +0.1点の呪文と同じ価値です。\n"
-        "- **境目は、平均マナ総量3.0〜3.2あたりです。** それより軽ければ16枚、重ければ17枚が有利です。"
-        "差は大きくても1ポイントほどで、境目の近くではほとんどありません。\n"
-        "- 平均マナ総量2.6未満のデッキでは15枚も候補ですが、16枚との差はわずかです。\n"
-        "- **評価関数に土地の枚数を選ばせると、減らしすぎます。** 1枚多いごとに一律 −1.7 としているため、"
-        "9割以上のデッキで15枚が選ばれます。\n",
+        "3.4以上では0点の呪文と同じ価値です。\n"
+        "- **土地の枚数は、16枚か17枚の選択と考えて問題ありません。** 実際のピックから組み直すと、"
+        f"{np.isin(right, (16, 17)).mean():.0%}のデッキでこのどちらかが有利でした。15枚か18枚が有利なデッキもありますが、"
+        f"16枚と17枚のよいほうを選べば、損は平均 {loss[2]:.2f}ポイントしかありません。\n"
+        "- **境目は、平均マナ総量3.3あたりです。** それより軽ければ16枚、重ければ17枚が有利です。"
+        "BO3 では土地の価値が少し高く、境目は3.0あたりになります。\n"
+        f"- **選び間違えても、差は大きくありません。** 有利な枚数と比べた損は、いつも16枚にすると平均 {loss[0]:.1f}ポイント、"
+        f"いつも17枚にすると平均 {loss[1]:.1f}ポイントです。\n",
         "## 何枚目の土地かによる価値\n",
         "入れ替える呪文の点数がこの値より高ければ、土地を減らしたほうが有利です。\n",
         table(("平均マナ総量", "試合数", "15枚目", "16枚目", "17枚目", "18枚目"), rows),
-        "マリガンの回数はデータにないため、土地を減らしたときにマリガンが増える分は含んでいません。"
-        "初手が偏りにくい BO1 ではほとんど影響しませんが、BO3 では土地の価値がもう少し高い可能性があります。\n",
-        "### デッキどうしの比較との照合\n",
-        "点数0の呪文と入れ替えたとき、16枚のデッキが17枚のデッキよりどれだけ勝ちやすいかを、2つの方法で求めました。"
+        "土地を減らしたときにマリガンが増える分も含みます。土地1枚ごとに、BO1 は約0.1ポイント、BO3 は約0.4ポイントです。"
+        "マリガンの割合は次のとおりで、1回のマリガンで、同じデッキの勝率は 15.8 ±0.8ポイント下がりました"
+        "（元CSVの `num_mulligans` から集計。同梱データにはないため、この部分は自動では作り直しません）。\n",
+        table(("形式", *(f"土地{n}枚" for n in DECKS)),
+              [("BO1", "10.6% ±1.3", "10.5% ±0.3", "9.7% ±0.2", "7.9% ±1.6"),
+               ("BO3", "21.4% ±4.7", "21.1% ±1.3", "18.5% ±0.6", "14.2% ±4.0")]),
+        "### ほかの求め方との照合\n",
+        "点数0の呪文と入れ替えたとき、16枚のデッキが17枚のデッキよりどれだけ勝ちやすいかです。"
         "「デッキどうしの比較」は、実際の16枚と17枚のデッキを、カードの点数などの影響を除いて比べた値です。"
         "16枚を選ぶ人やデッキの偏りを含み、誤差も大きめですが、重いほど16枚の有利が縮む傾向は一致しています。\n",
-        table(("平均マナ総量", "引きの違いから", "デッキどうしの比較"), compare),
+        table(("平均マナ総量", "引きの違いから", "評価関数", "デッキどうしの比較"), compare),
         "### 初手の土地の枚数と勝率\n",
         "軽いデッキでは土地2枚の初手のほうが4枚より勝ちやすく、重いデッキでは逆になります。数値は、平均的な試合との差です。\n",
         table(("平均マナ総量", *(f"土地{h}枚" for h in HANDS)), start),
         "## 実際のピックで有利な枚数\n",
-        "2色の40枚デッキ（土地16〜17枚）について、控えも含めて主な色だけで唱えられるカードを点数順に並べ、"
-        "土地と入れ替わる23〜25番目の呪文と土地の価値を比べました。差は、プラスなら土地の少ないほうが有利です（中央値）。右の4列は、有利な枚数がそれぞれだったデッキの割合です。"
-        "色の出やすさやシナジーの変化は考えていません。\n",
-        table(("平均マナ総量", "デッキ数", "24番目の呪文", "15枚と16枚の差", "16枚と17枚の差", "15枚", "16枚", "17枚", "18枚"), best),
-        "色の出やすさ、シナジー、マナカーブも含めて呪文を選び直した480デッキの試算では、境目は平均マナ総量3.0あたりでした。"
-        "評価関数をそのまま使うと、この試算でも93%が15枚を選びました。\n",
+        f"2色のデッキ（土地16〜17枚）を使った {POOLS:,}ドラフトで、土地を15〜18枚にして、枚数ごとに呪文と基本土地の配分を選び直しました。"
+        "評価関数の値が上がらなくなるまで1枚ずつ入れ替えています。中の3列は17枚との差（中央値。プラスなら17枚より有利）、"
+        "右の4列は、有利な枚数がそれぞれだったデッキの割合です。\n",
+        table(("平均マナ総量", "デッキ数", "15枚", "16枚", "18枚", "15枚が有利", "16枚が有利", "17枚が有利", "18枚が有利"), best),
+        "上の「何枚目の土地かによる価値」は平均的な土地の値ですが、実際に減らすのは影響の最も小さい基本土地です。"
+        "そのため、価値の表から考えるより、土地の少ないほうが少し有利になります。\n",
         "## 基本土地以外の土地\n",
-        "基本土地1枚をその土地に替えたときの差です。同じデッキで土地を同じ枚数引いた試合どうしの、どの土地を引いたかの違いから求めました。"
-        "評価関数の点数には、出せる色が変わる影響が入っていません（「色の出やすさ」で別に計算します）。\n",
-        table(("土地の種類", "種類数", "採用デッキ数", "基本土地との差", "評価関数の点数"), other),
-        "## 計算のしくみと確認\n",
-        "引くカードは無作為なので、同じデッキで土地を引いた試合と呪文を引いた試合の差が、土地と呪文の価値の差になります。\n",
+        "基本土地1枚をその土地に替えたときの差です。「引きの違いから」は、同じデッキで土地を同じ枚数引いた試合どうしの、"
+        "どの土地を引いたかの違いから求めました。「評価関数」は、実際のデッキで替えたときの推定勝率の差です"
+        "（色の出やすさと、土地の名前の種類によるシナジーを含む）。\n",
+        table(("土地の種類", "種類数", "採用デッキ数", "引きの違いから", "評価関数"), other),
+        "タップインの2色土地と未踏領域は、評価関数のほうが高めです。それでもデッキどうしの比較とは合っているため、そのままにしています。"
+        "推定に使っていないドラフトで測ると、1枚ごとの実際と予測の差は、タップインの2色土地 −0.12 ±0.15、ライフ2点の2色土地 −0.37 ±0.36、"
+        "異常現象の土地 +0.38 ±0.33、未踏領域 +0.11 ±0.40 でした。\n",
+        "## 計算のしくみ\n",
+        "引くカードは無作為なので、同じデッキで土地を引いた試合と呪文を引いた試合の差が、土地と呪文の価値の差になります"
+        "（`scripts/land_draws.py`）。\n",
         "1. 初手の土地の枚数、ドローした枚数、見た土地の枚数ごとに、試合が勝ち・負けで終わる割合を求めます。\n"
         "2. 次の1枚が土地である確率だけを、土地の枚数を変えたデッキのものに入れ替えて、勝率を計算し直します。\n"
-        "3. これは平均的な呪文1枚と替えたときの差なので、その重さのデッキの呪文の平均点（約 +0.2）を足して、カードの点数に直します。\n",
-        "次のことを確かめました（検証用のコードは残していません）。\n",
+        "3. マリガンが減る分を足します。これは平均的な呪文1枚と替えたときの差なので、その重さのデッキの呪文の平均点を足して、カードの点数に直します。\n",
+        "評価関数では、この結果を次の式で使います。d は40枚換算の土地の枚数と17枚との差、m は平均マナ総量です。\n",
+        f"土地の枚数の点数 = {MODEL['lands'][0]:+.2f} {a:+.2f} × d {b:+.2f} × d² {c:+.2f} × d × (m − 3)\n".replace("-", "−"),
+        "色の出やすさやカードの点数も、土地の枚数につられて変わります。"
+        "全部を合わせた変化が引きの違いから求めた値と合うように、重なる分を除いて式の値を決めています。\n",
+        "### 確認したこと\n",
+        "検証用のコードは残していません。\n",
         "- **模擬データ**: 腕前のばらつきと引く順番の影響を入れた、正解の分かっているデータでは、17枚目の価値の正解 +0.60 に対して"
         "計算は +0.61、15〜18枚目のどれも誤差0.02以内でした。占術などで引くカードを選べる影響を実際に近い強さで加えると、誤差は0.1以内でした。\n"
         "- **引きの無作為さ**: 占術や土地を探すカードがないデッキでは、引いた土地の割合が理論値と一致しました。"
         "全体では、土地サイクリングなどの影響で土地を約5%引きにくいため、その分を補正しています。\n"
         "- **腕前やデッキの強さ**: 3段階に分けて計算しても、17枚目の価値の違いは0.15以内でした。\n"
-        "- **評価関数の精度**: 土地の項をこの表の値に置き換えても、推定に使っていないドラフトで説明できた分散は変わりません（−0.1 ±0.2）。\n"
+        "- **評価関数全体での変化**: 実際のデッキの土地と呪文を入れ替えて評価すると、引きの違いから求めた値との差は、"
+        "15〜18枚で0.3ポイント以内、13〜20枚で1.0ポイント以内でした。\n"
+        "- **評価関数の精度**: 土地の枚数をデッキどうしの比較から求めていた前の版と、当たり具合は変わりません"
+        "（説明できた分散の差 +0.0 ±0.1）。\n"
         "- **同じドラフトの途中で16枚と17枚を入れ替えた1,186ドラフト**では、差は +0.0 ±2.9 で、試合が少なく確認できませんでした。\n"]
     Path(__file__).with_suffix(".md").write_text("\n".join(out), encoding="utf8", newline="\n")
 

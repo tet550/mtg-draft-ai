@@ -34,16 +34,20 @@ HEAVY = 5  # マナカーブは、マナ総量がこれ以上のカードの枚�
 
 def traits(card):
     """カードの性質: 土地か、出せる色、必要な色マナ、テーマの見返り・素材か。"""
-    kind, land = card["type_line"], "Land" in card["type_line"]
-    text = re.sub(r"\([^)]*\)", "", card["oracle_text"])
+    return read_card(card["type_line"], card["oracle_text"], card["mana_cost"], card["cmc"])
+
+
+@lru_cache(None)
+def read_card(kind, oracle, cost, cmc):
+    text = re.sub(r"\([^)]*\)", "", oracle)
     # 生み出すトークンの能力（引用符の中）は、その土地自身が出せる色に数えない。
-    mana = re.sub(r'"[^"]*"', "", card["oracle_text"])
+    mana = re.sub(r'"[^"]*"', "", oracle)
     if "Add one mana of any color" in mana or "earch your library for a basic land" in mana:
         sources = "WUBRG"
     else:
         sources = "".join(re.findall("[WUBRG]", "".join(re.findall(r"\{T\}: Add ([^.]*)\.", mana))))
-    symbols = ("".join(re.findall("[WUBRG]", s)) for s in re.findall(r"\{[^}]+\}", card["mana_cost"]))
-    return {"land": land, "sources": sources, "needs": Counter(filter(None, symbols)), "turn": max(1, int(card["cmc"])),
+    symbols = ("".join(re.findall("[WUBRG]", s)) for s in re.findall(r"\{[^}]+\}", cost))
+    return {"land": "Land" in kind, "sources": sources, "needs": Counter(filter(None, symbols)), "turn": max(1, int(cmc)),
             "payoff": [bool(re.search(p, text)) for p, _, _ in THEMES.values()],
             "member": [bool(m(kind, text)) for _, m, _ in THEMES.values()]}
 
@@ -60,8 +64,18 @@ def main_colors(ids, cards):
     return "".join(c for c in "WUBRG" if count[c] >= 4)
 
 
+def land_terms(lands, average):
+    """土地の枚数の影響を表す式の項: 17枚との差、その2乗、差 × 土地以外の平均マナ総量（3.0との差）。"""
+    more = lands - 17
+    return more, more ** 2, more * (average - 3)
+
+
 def features(ids, cards):
-    """色マナが遅れてもそろわず出せない見込みの枚数、40枚換算の土地と重いカードの枚数、テーマごとの見返りと素材の枚数。"""
+    """デッキの特徴。枚数は40枚換算。
+
+    色マナが遅れてもそろわず出せない見込みの枚数、土地の枚数、土地以外の平均マナ総量、重いカードの枚数、
+    テーマごとの見返りと素材の枚数。
+    """
     size, count = len(ids), Counter(ids)
     lands = [(set(cards[i]["sources"]), n) for i, n in count.items() if cards[i]["land"]]
     stuck = 0
@@ -75,9 +89,11 @@ def features(ids, cards):
     for k, (_, _, unit) in enumerate(THEMES.values()):
         themes.append(sum(n for i, n in count.items() if cards[i]["payoff"][k]))
         themes.append(sum(1 if unit == "種類" else n for i, n in count.items() if cards[i]["member"][k]))
-    heavy = sum(n for i, n in count.items() if not cards[i]["land"] and cards[i]["turn"] >= HEAVY)
-    # 範囲の外は試合が少ないため、土地は15枚・18枚、重いカードは1枚・8枚と同じ扱いにする。
-    return [stuck, min(18, max(15, sum(n for _, n in lands) * 40 / size)), min(8, max(1, heavy * 40 / size)), *themes]
+    turns = [cards[i]["turn"] for i in ids if not cards[i]["land"]]
+    average = sum(turns) / max(1, len(turns))
+    # 範囲の外は試合が少ないため、土地は13枚・20枚、重いカードは1枚・8枚と同じ扱いにする。
+    return [stuck, min(20, max(13, (size - len(turns)) * 40 / size)), average,
+            min(8, max(1, sum(turn >= HEAVY for turn in turns) * 40 / size)), *themes]
 
 
 def load_model():
@@ -115,11 +131,14 @@ def evaluate(ids, cards, model):
     total = sum(points.get(i, 0) for i in ids) * 40 / len(ids)
     out = [("カードの点数", total - model["deck_mean"] - own["mean"], ""),
            ("色の組", own["points"], "".join(COLORS[c] for c in colors))]
-    stuck, lands, heavy, *themes = features(ids, kinds)
-    for key, name, value, unit in (("stuck", "色の出やすさ", stuck, "色マナがそろわず出せない見込み"),
-                                   ("lands", "土地の枚数", lands, "40枚換算")):
-        m = model[key]
-        out.append((name, m["points"] * (value - m["mean"]), f"{unit} {value:.1f}枚（平均 {m['mean']:.1f}枚）"))
+    stuck, lands, average, heavy, *themes = features(ids, kinds)
+    by_land = lambda p, lands: p[0] + sum(a * b for a, b in zip(p[1:], land_terms(lands, average)))
+    usual = by_land(model["stuck"]["usual"], lands)  # 土地の枚数と平均マナ総量が同じデッキの平均
+    out.append(("色の出やすさ", model["stuck"]["points"] * (stuck - usual),
+                f"色マナがそろわず出せない見込み {stuck:.1f}枚（土地の枚数と重さが同じデッキの平均 {usual:.1f}枚）"))
+    worth = by_land(model["lands"], lands)
+    out.append(("土地の枚数", worth, f"40枚換算 {lands:.1f}枚・土地以外の平均マナ総量 {average:.1f}"
+                f"（最後の1枚の価値 {worth - by_land(model['lands'], lands - 1):+.1f}点）"))
     slope = sum(model["heavy"][c] for c in colors) / max(1, len(colors))  # 主な色の平均
     edge, same = {1: "以下", 8: "以上"}.get(heavy, ""), "同じ色" if colors in model["colors"] else "3色以上"
     out.append(("マナカーブ", slope * (heavy - own["heavy"]),
