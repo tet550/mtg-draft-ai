@@ -12,19 +12,22 @@ import zlib
 from deck_stats import DATA, load, table
 
 MODEL = DATA / "deck_model.json"
-# テーマ名: (見返りになるカードのテキスト, 素材になるカードの条件)
+# テーマ名: (見返りになるカードのテキスト, 素材になるカードの条件, 素材を枚数で数えるか名前の種類で数えるか)
 THEMES = {
     "アーティファクト・クリーチャー": (
         r"[Aa]rtifact creatures? (you control|spell|card)|for artifact creatures|nonartifact creature"
         r"|nontoken artifact you control",
         lambda kind, text: "Artifact" in kind and "Creature" in kind
-        or re.search(r"[Cc]reate[^.]*artifact creature token", text)),
+        or re.search(r"[Cc]reate[^.]*artifact creature token", text), "枚"),
     "クリーチャーでない呪文": (
         r"[Ww]henever (you|a player) casts? a noncreature|cast a noncreature spell this turn",
-        lambda kind, text: "Creature" not in kind),
+        lambda kind, text: "Creature" not in kind and "Land" not in kind, "枚"),
     "クリンゴン": (
         r"Klingon you control|sacrificed a Klingon|Target Klingon",
-        lambda kind, text: "Klingon" in kind or "Klingon Warrior creature token" in text),
+        lambda kind, text: "Klingon" in kind or "Klingon Warrior creature token" in text, "枚"),
+    # モードを選ぶとジレンマに直面する。選択肢は「•」で始まる。
+    "ジレンマ": (r"dilemma", lambda kind, text: "•" in text, "枚"),
+    "ストレンジ・ニュー・ワールド": (r"differently named lands", lambda kind, text: "Land" in kind, "種類"),
 }
 # プレイヤーの勝率区分にはそのドラフト自身の結果も含まれるため、試合数の少ない人ほどデッキの差が薄まる。
 # 試合数の区分ごとの、薄まらずに残る割合（1 - 1ドラフトの試合数 / 区分の平均試合数）。
@@ -44,8 +47,8 @@ def traits(card):
         sources = "".join(re.findall("[WUBRG]", "".join(re.findall(r"\{T\}: Add ([^.]*)\.", mana))))
     symbols = ("".join(re.findall("[WUBRG]", s)) for s in re.findall(r"\{[^}]+\}", card["mana_cost"]))
     return {"land": land, "sources": sources, "needs": Counter(filter(None, symbols)), "turn": max(1, int(card["cmc"])),
-            "payoff": [not land and bool(re.search(p, text)) for p, _ in THEMES.values()],
-            "member": [not land and bool(m(kind, text)) for _, m in THEMES.values()]}
+            "payoff": [bool(re.search(p, text)) for p, _, _ in THEMES.values()],
+            "member": [bool(m(kind, text)) for _, m, _ in THEMES.values()]}
 
 
 @lru_cache(None)
@@ -65,8 +68,10 @@ def features(ids, cards):
             sources = sum(m for s, m in lands if s & set(colors))
             castable *= 1 - short(size, sources, min(size, 7 + cards[i]["turn"]), need)
         stuck += n * (1 - castable)
-    themes = [sum(n for i, n in count.items() if cards[i][role][k]) for k in range(len(THEMES))
-              for role in ("payoff", "member")]
+    themes = []
+    for k, (_, _, unit) in enumerate(THEMES.values()):
+        themes.append(sum(n for i, n in count.items() if cards[i]["payoff"][k]))
+        themes.append(sum(1 if unit == "種類" else n for i, n in count.items() if cards[i]["member"][k]))
     # 14枚以下と19枚以上は試合が少ないため、15枚・18枚と同じ扱いにする。
     return [stuck, min(18, max(15, sum(n for _, n in lands) * 40 / size)), *themes]
 
@@ -198,11 +203,11 @@ def evaluate(ids, cards, model):
                                    ("lands", "土地の枚数", lands, "40枚換算")):
         m = model[key]
         out.append((name, m["points"] * (value - m["mean"]), f"{unit} {value:.1f}枚（平均 {m['mean']:.1f}枚）"))
-    for k, (name, m) in enumerate(model["themes"].items()):
-        payoff, member = themes[2 * k:2 * k + 2]
+    for k, (name, (_, _, unit)) in enumerate(THEMES.items()):
+        m, (payoff, member) = model["themes"][name], themes[2 * k:2 * k + 2]
         if payoff:
             out.append((name, m["points"] * payoff * (member - m["mean"]),
-                        f"見返り {payoff}枚・素材 {member}枚（見返りを使うデッキの平均 {m['mean']:.1f}枚）"))
+                        f"見返り {payoff}枚・素材 {member}{unit}（見返りを使うデッキの平均 {m['mean']:.1f}{unit}）"))
     return out
 
 
