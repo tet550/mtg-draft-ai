@@ -16,7 +16,7 @@ MIN_GAMES = 300
 def measure(cards, games):
     """(組, カード) ごとの試合数、組平均との差、その標準誤差、採用枚数を返す。"""
     land = {i for i, c in enumerate(cards) if "Land" in c["type_line"]}
-    # 腕前と形式の影響を除いた勝敗を、ドラフト単位で集計する。
+    # 腕前・形式・先後の影響を除いた勝敗を、ドラフト単位で集計する。
     sums = defaultdict(lambda: defaultdict(lambda: [0.0, 0]))
     base = defaultdict(lambda: [0.0, 0])
     for g in games:
@@ -67,7 +67,7 @@ def report(cards, names, mono, result, used):
            "`python3 scripts/card_winrate.py` で生成。カード名の一部を渡すと任意の単色カードを表示します"
            "（例 `python3 scripts/card_winrate.py プラズマ連鎖`）。\n",
            "- 主な色が2色のデッキで、そのカードを初手または通常のドローで見た試合を集計（17LandsのGIH WRに近い値）。"
-           "腕前と形式の影響は除いています。\n"
+           "腕前・形式・先後の影響は除いています。\n"
            "- 数値は同じ組で引いた土地以外の全カードの平均との差（ポイント、±は95%信頼区間）。"
            "組自体の強さの差は含みません。カッコ内は1デッキあたりの採用枚数。\n"
            f"- {MIN_GAMES}試合未満は「-」。p値は「4組で差が等しい」という仮説のもので、多数のカードを調べているため"

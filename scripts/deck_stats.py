@@ -44,13 +44,13 @@ def rate(games):
 
 
 def adjusted(games, overall):
-    """腕前と形式が同じ試合の平均勝率を基準にした差を、全体勝率に足した値。"""
+    """腕前・形式・先後が同じ試合の平均勝率を基準にした差を、全体勝率に足した値。"""
     d = sum(g["y"] - g["expected"] for g in games) / len(games)
     return overall + d, margin(games, lambda g: g["y"] - g["expected"] - d) / len(games)
 
 
 def compare(treated, control, extra=lambda g: None):
-    """腕前と形式の影響を除いた勝敗を、主な色（と extra の値）が同じ control の平均と比べた勝率差。"""
+    """腕前・形式・先後の影響を除いた勝敗を、主な色（と extra の値）が同じ control の平均と比べた勝率差。"""
     strata = defaultdict(lambda: ([], []))
     for side, games in enumerate((control, treated)):
         for g in games:
@@ -97,7 +97,7 @@ def load():
     for g in read("games"):
         draft, deck = drafts[g["draft_id"]], decks[g["draft_id"], g["build_index"]]
         deck["games"] += 1
-        player = (draft["event_type"], draft["player_games"], draft["player_win_rate"])
+        player = (draft["event_type"], draft["player_games"], draft["player_win_rate"], g["on_play"])
         game = g | {"y": int(g["won"]), "event": draft["event_type"], "player": player, "deck": deck,
                     "main": deck["main"], "splash": deck["splash"]}
         games.append(game)
@@ -126,7 +126,7 @@ def land_report(games, decks):
     out = ["## 土地の枚数\n\n40枚のデッキだけを集計"
            f"（{len(decks):,}個）。基本土地以外の土地も含みます。平均{mean(decks, 'lands')}枚。\n",
            "「17枚との差」は、主な色とデッキの重さ（非土地カードの平均マナ総量0.2刻み）が同じ17枚のデッキとの"
-           "勝率差（ポイント）で、腕前と形式の影響を除いています。\n"]
+           "勝率差（ポイント）で、腕前・形式・先後の影響を除いています。\n"]
     rows = []
     for label, low, high in groups:
         x = [g for g in games if low <= g["deck"]["lands"] <= high]
@@ -168,7 +168,7 @@ def report(cards, games, decks):
            f"（{count:,}デッキ、{len(games):,}試合）が対象です。\n",
            "- 勝率は試合単位。±は95%信頼区間（同じドラフトの試合をまとめて計算）。"
            "デッキ数は1ドラフトにつき最も多く使った構成1つを数えます。\n"
-           "- 補正勝率は、形式と17Landsのプレイヤー区分（試合数・勝率）が同じ試合の平均との差を全体勝率に足した値です。"
+           "- 補正勝率は、形式・先後・17Landsのプレイヤー区分（試合数・勝率）が同じ試合の平均との差を全体勝率に足した値です。"
            "色ごとの使い手の腕前の偏りを除きます。"
            "プレイヤー勝率には集計対象の試合も含まれるため、差はやや小さめに出る可能性があります。\n"
            "- 色は17Landsの判定。その色のカードがおおむね4枚以上なら主な色、1〜3枚ならタッチ色です。\n"]
@@ -227,7 +227,7 @@ def report(cards, games, decks):
     base = [g for g in two if not g["splash"]]
     decks2 = [d for d in decks if len(d["main"]) == 2]
     out.append("## タッチの利用状況\n\n主な色が2色のデッキだけを集計。"
-               "「なしとの差」は、主な色が同じタッチなしデッキとの勝率差（ポイント）で、補正勝率と同じ方法で腕前と形式の影響を除いています。\n")
+               "「なしとの差」は、主な色が同じタッチなしデッキとの勝率差（ポイント）で、補正勝率と同じ方法で腕前・形式・先後の影響を除いています。\n")
 
     def splash_rows(groups):
         rows = []
