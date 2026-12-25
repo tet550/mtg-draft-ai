@@ -27,7 +27,7 @@ HEADERS = {
     "packs": ("draft_id", "event_type", "pack_number", "cards"),
     "drafts": ("draft_id", "event_type", "wins", "losses", "player_games", "player_win_rate", "picks"),
     "decks": ("draft_id", "build_index", "main_colors", "splash_colors", "cards"),
-    "games": ("draft_id", "build_index", "match_number", "game_number", "on_play", "won"),
+    "games": ("draft_id", "build_index", "match_number", "game_number", "on_play", "won", "seen"),
 }
 
 
@@ -100,6 +100,7 @@ def parse_game(lines):
     names = [key.removeprefix("deck_") for key in header if key.startswith("deck_")]
     deck_at = [header.index("deck_" + n) for n in names]
     side_at = [header.index("sideboard_" + n) for n in names]
+    seen_at = [(header.index("opening_hand_" + n), header.index("drawn_" + n)) for n in names]
     fields = [header.index(k) for k in ("draft_id", "build_index", "match_number", "game_number", "on_play", "won",
                                         "main_colors", "splash_colors")]
     flag = {"True": 1, "False": 0}
@@ -108,8 +109,11 @@ def parse_game(lines):
         if len(row) != len(header):
             raise ValueError(f"列数が不正です: {reader.line_num}行目")
         draft, build, match, game, on_play, won, main, splash = [row[i] for i in fields]
-        games.append((draft, build, match, game, flag[on_play], flag[won]))
         cards = [i for i, at in enumerate(deck_at) if row[at] != "0" for _ in range(int(row[at]))]
+        used = set(cards)
+        seen = join(i for i, (hand, drawn) in enumerate(seen_at) if i in used
+                    for _ in range(int(row[hand]) + int(row[drawn])))
+        games.append((draft, build, match, game, flag[on_play], flag[won], seen))
         colors.setdefault((draft, build), Counter())[main, splash] += 1
         if decks.setdefault((draft, build), cards) != cards:
             raise ValueError(f"同じ build_index でデッキが異なります: {draft} {build}")
