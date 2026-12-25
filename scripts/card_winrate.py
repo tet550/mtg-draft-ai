@@ -1,6 +1,7 @@
 """単色カードを引いた試合の勝率を、主な色の2色の組ごとに調べる。
 
 引数なし: 代表カードを data/trk/card_winrate.md に出力。引数にカード名（日本語または英語の一部）を渡すと表示のみ。
+--deck を付けると、引いたかどうかを問わずデッキに採用した試合で集計して表示する。
 """
 from collections import Counter, defaultdict
 import json
@@ -13,8 +14,16 @@ from deck_stats import COLORS, DATA, PAIRS, ja, load, table
 MIN_GAMES = 300
 
 
-def measure(cards, games):
-    """(組, カード) ごとの試合数、組平均との差、その標準誤差、採用枚数を返す。"""
+def seen(game):
+    return set(map(int, game["seen"].split()))
+
+
+def played(game):
+    return set(game["deck"]["ids"])
+
+
+def measure(cards, games, select=seen):
+    """select が返すカードについて、(組, カード) ごとの試合数、組平均との差、その標準誤差、採用枚数を返す。"""
     land = {i for i, c in enumerate(cards) if "Land" in c["type_line"]}
     # 腕前・形式・先後の影響を除いた勝敗を、ドラフト単位で集計する。
     sums = defaultdict(lambda: defaultdict(lambda: [0.0, 0]))
@@ -23,7 +32,7 @@ def measure(cards, games):
         if g["main"] not in PAIRS:
             continue
         value = g["y"] - g["expected"]
-        for i in set(map(int, g["seen"].split())) - land:
+        for i in select(g) - land:
             for cell in (sums[g["main"], i][g["draft_id"]], base[g["main"]]):
                 cell[0] += value
                 cell[1] += 1
@@ -73,6 +82,8 @@ def report(cards, names, mono, result, used):
            f"- {MIN_GAMES}試合未満は「-」。p値は「4組で差が等しい」という仮説のもので、多数のカードを調べているため"
            "0.05前後は偶然でも出ます。\n"
            "- 採用されなかったデッキの成績は分かりません。採用の少ない組では、合うデッキだけに入った結果です。\n",
+           "- デッキに採用した全試合での集計は `--deck` を付けると表示します。引かなかった試合が半分ほど混ざるため、"
+           "同じカードの差は小さく出ます。\n",
            "## 代表カード\n\n色ごとに規則で選択: 最初の2枚は4組すべてで採用の多いカード（最少の組の採用枚数順）、"
            "後の3枚は組による採用枚数の差が大きいカード（4組とも集計可能なもの）。\n"]
     for c, ids in mono.items():
@@ -121,15 +132,20 @@ def main():
     cards, games, decks = load()
     names = json.loads((DATA / "cards_ja.json").read_text(encoding="utf8"))
     mono = {c: [i for i, card in enumerate(cards) if card["colors"] == [c]] for c in COLORS}
-    result, used = measure(cards, games), adoption(cards, decks)
-    if len(sys.argv) > 1:
+    queries = [a for a in sys.argv[1:] if a != "--deck"]
+    deck = "--deck" in sys.argv
+    result, used = measure(cards, games, played if deck else seen), adoption(cards, decks)
+    if queries:
         for c, ids in mono.items():
-            hits = [i for i in ids if any(q.lower() in f"{names[i]['name']} {cards[i]['name']}".lower() for q in sys.argv[1:])]
+            hits = [i for i in ids if any(q.lower() in f"{names[i]['name']} {cards[i]['name']}".lower() for q in queries)]
             if hits:
                 print(rows_for(hits, c, cards, names, result, used))
         return
     text = report(cards, names, mono, result, used)
-    (DATA / "card_winrate.md").write_text(text, encoding="utf8", newline="\n")
+    if deck:
+        text = "【--deck: デッキに採用した全試合で集計。以下の「引いた」「見た」は「採用した」と読み替え】\n\n" + text
+    else:
+        (DATA / "card_winrate.md").write_text(text, encoding="utf8", newline="\n")
     print(text)
 
 
