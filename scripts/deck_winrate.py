@@ -9,7 +9,7 @@ import re
 import sys
 import zlib
 
-from deck_stats import DATA, load, table
+from deck_stats import DATA, PAIRS, ja, load, table
 
 MODEL = DATA / "deck_model.json"
 # テーマ名: (見返りになるカードのテキスト, 素材になるカードの条件, 素材を枚数で数えるか名前の種類で数えるか)
@@ -32,7 +32,11 @@ THEMES = {
 # プレイヤーの勝率区分にはそのドラフト自身の結果も含まれるため、試合数の少ない人ほどデッキの差が薄まる。
 # 試合数の区分ごとの、薄まらずに残る割合（1 - 1ドラフトの試合数 / 区分の平均試合数）。
 KEPT = {"1": 0, "5": .22, "10": .72, "50": .88, "100": .96, "500": 1}
-SHRINK = 400  # カードの点数を0へ寄せる強さ。試合数の少ないカードほど強く効く。
+# カードの点数を0へ寄せる強さ。試合数の少ないカードほど強く効く。
+# 1試合の勝敗の分散 ÷ 点数の本当のばらつき（ドラフトを半分に分けて別々に推定した点数の共分散）から決めた。
+SHRINK = {"common": 2000, "uncommon": 600, "rare": 240, "mythic": 240}
+PAIR_SHRINK = 6000  # 色の組ごとの差を0へ寄せる強さ
+LATE = 5  # 色マナがそろうのを、マナ総量のターンの何ターン後まで待つか
 
 
 def traits(card):
@@ -57,8 +61,14 @@ def short(size, sources, draws, need):
     return sum(comb(sources, k) * comb(size - sources, draws - k) for k in range(need)) / comb(size, draws)
 
 
+def main_colors(ids, cards):
+    """主な色: その色のマナ（混成を除く）を必要とするカードが4枚以上ある色。17Landsの区分と99.6%一致する。"""
+    count = Counter(color for i in ids for color in cards[i]["needs"] if len(color) == 1)
+    return "".join(c for c in "WUBRG" if count[c] >= 4)
+
+
 def features(ids, cards):
-    """マナ総量のターンに色マナが足りず出せない見込みの枚数、40枚換算の土地の枚数、テーマごとの見返りと素材の枚数。"""
+    """色マナが遅れてもそろわず出せない見込みの枚数、40枚換算の土地の枚数、テーマごとの見返りと素材の枚数。"""
     size, count = len(ids), Counter(ids)
     lands = [(set(cards[i]["sources"]), n) for i, n in count.items() if cards[i]["land"]]
     stuck = 0
@@ -66,7 +76,7 @@ def features(ids, cards):
         castable = 1
         for colors, need in cards[i]["needs"].items():
             sources = sum(m for s, m in lands if s & set(colors))
-            castable *= 1 - short(size, sources, min(size, 7 + cards[i]["turn"]), need)
+            castable *= 1 - short(size, sources, min(size, 7 + LATE + cards[i]["turn"]), need)
         stuck += n * (1 - castable)
     themes = []
     for k, (_, _, unit) in enumerate(THEMES.values()):
@@ -91,18 +101,22 @@ def fit():
 
     # カードは「引いた枚数」、デッキ全体の要素は「デッキの値」を説明に使う。基本土地には点数を付けない。
     scored = [i for i, c in enumerate(cards) if "Basic" not in c["type_line"]]
+    size = len(scored)
     drawn = [list(map(int, (g["hand"] + " " + g["drawn"]).split())) for g in games]
     total = np.array(list(map(len, drawn)))
     seen = np.zeros((len(games), len(cards)), np.float32)
     np.add.at(seen, (np.repeat(np.arange(len(games)), total), np.concatenate(drawn)), 1)
     count = np.array([np.bincount(d["ids"], minlength=len(cards)) / len(d["ids"]) for d in decks])[:, scored]
     raw = np.array([features(d["ids"], kinds) for d in decks])
+    # 主な色の組の番号。2色でないデッキは、まとめて最後の番号にする。
+    pair = np.array([(PAIRS + [colors]).index(colors) for colors in (main_colors(d["ids"], kinds) for d in decks)])
     played = np.bincount(deck)
     payoff, member = raw[:, 2::2], raw[:, 3::2]
     typical = (played @ (payoff * member)) / (played @ payoff)  # 見返りを採用したデッキの、素材の平均枚数
     center = np.average(raw[:, :2], axis=0, weights=played)
     whole = np.column_stack([raw[:, :2] - center, payoff * (member - typical)])
-    x = np.column_stack([seen[:, scored], whole[deck].astype(np.float32)]) * kept[:, None]
+    # 最後の列は色の組ごとの定数。
+    x = np.column_stack([seen[:, scored], whole[deck].astype(np.float32), kept]) * kept[:, None]
 
     # 見た枚数・そのうちの土地・先後が同じ試合どうしで比べ、引きの偏りや試合の長さの影響を除く。
     land_seen = seen[:, [k["land"] for k in kinds]].sum(1).astype(int)
@@ -113,31 +127,45 @@ def fit():
     weight = np.maximum(np.bincount(cell, kept ** 2), 1e-9)
     means = np.add.reduceat(x[order] * kept[order, None], starts) / weight[:, None].astype(np.float32)
     x -= means[cell] * kept[:, None]
+    x[:, -1] = kept
     y = result - kept * (np.bincount(cell, kept * result) / weight)[cell]
 
-    parts = [(x[fold == k].astype(float), y[fold == k]) for k in range(10)]
-    gram, cross = [a.T @ a for a, _ in parts], [a.T @ b for a, b in parts]
+    width = x.shape[1]
+    gram, cross = np.zeros((10, len(PAIRS) + 1, width, width)), np.zeros((10, len(PAIRS) + 1, width))
+    for k, p in np.ndindex(cross.shape[:2]):
+        m = (fold == k) & (pair[deck] == p)
+        part = x[m].astype(float)
+        gram[k, p], cross[k, p] = part.T @ part, part.T @ y[m]
+    penalty = np.r_[[SHRINK[cards[i]["rarity"]] for i in scored], np.ones(whole.shape[1])]
+    own = np.r_[:size, width - 1]  # 色の組ごとに推定する列（カードと定数）
     draw = total.mean()
+    usual = np.average(count, axis=0, weights=played)
+    value = np.column_stack([draw * (count - usual), whole, np.ones(len(decks))])
 
-    def solve(columns, without=None):
+    def solve(columns, by_pair=False, without=None):
+        """全デッキ共通の点数と、それで説明しきれずに残った色の組ごとの差（0へ強く寄せる）。"""
         use = [k for k in range(10) if k != without]
-        a, b = sum(gram[k] for k in use), sum(cross[k] for k in use)
-        penalty = np.r_[np.full(len(scored), SHRINK), np.ones(whole.shape[1])]
-        out = np.zeros(len(penalty))
-        out[:columns] = np.linalg.solve((a + np.diag(penalty))[:columns, :columns], b[:columns])
-        return out
+        a, b = gram[use].sum(0), cross[use].sum(0)
+        common, extra = np.zeros(width), np.zeros((len(PAIRS) + 1, width))
+        common[:columns] = np.linalg.solve(a.sum(0)[:columns, :columns] + np.diag(penalty[:columns]),
+                                           b.sum(0)[:columns])
+        for p in range(len(PAIRS) if by_pair else 0):
+            extra[p, own] = np.linalg.solve(a[p][np.ix_(own, own)] + PAIR_SHRINK * np.eye(len(own)),
+                                            (b[p] - a[p] @ common)[own])
+        return common, extra
 
-    def score(solution):
-        return draw * count @ solution[:len(scored)] + whole @ solution[len(scored):]
+    def score(common, extra):
+        return value @ common + (value * extra[pair]).sum(1)
 
     # 推定に使っていないドラフトでの当たり具合。区分の偏りが小さい50試合以上のプレイヤーで測る。
     test = kept >= KEPT["50"]
     margin = lambda v: 1.96 * np.sqrt((np.bincount(drafts[test], v) ** 2).sum())
     rows, before = [], None
-    for name, extra in (("カードの点数だけ", 0), ("+ 色の出やすさ", 1), ("+ 土地の枚数", 2), ("+ シナジー", whole.shape[1])):
+    for name, *stage in (("カードの点数だけ", size), ("+ 色の出やすさ", size + 1), ("+ 土地の枚数", size + 2),
+                         ("+ シナジー", width - 1), ("+ 色の組", width - 1, True)):
         guess = np.zeros(len(games))
         for k in range(10):
-            guess[fold == k] = score(solve(len(scored) + extra, k))[deck[fold == k]]
+            guess[fold == k] = score(*solve(*stage, without=k))[deck[fold == k]]
         guess -= guess[test].mean()
         g, r = (kept * guess)[test], result[test]
         slope = (g @ r) / (g @ g)
@@ -165,14 +193,20 @@ def fit():
                      f"{(average + actual) * 100:.1f}% ±{error * 100:.1f}"))
     print(table(("予測の順位", "試合数", "予測", "実際"), rows))
 
-    final = solve(x.shape[1]) * slope * 100
-    points = final[:len(scored)] * draw / 40
+    common, extra = (v * slope * 100 for v in solve(width - 1, True))
+    points, change = common[:size] * draw / 40, extra[:, :size] * draw / 40
     number = lambda v: round(float(v), 3)
     item = lambda p, m: {"points": number(p), "mean": number(m)}
-    model = {"average": number(average * 100), "deck_mean": number(np.average(40 * count @ points, weights=played)),
+    model = {"average": number(average * 100), "deck_mean": number(40 * usual @ points),
              "cards": {cards[i]["name"]: number(p) for i, p in zip(scored, points)},
-             "stuck": item(final[len(scored)], center[0]), "lands": item(final[len(scored) + 1], center[1]),
-             "themes": {t: item(p, m) for t, p, m in zip(THEMES, final[len(scored) + 2:], typical)}}
+             "stuck": item(common[size], center[0]), "lands": item(common[size + 1], center[1]),
+             "themes": {t: item(p, m) for t, p, m in zip(THEMES, common[size + 2:], typical)}, "pairs": {}}
+    shift = np.average((value * extra[pair]).sum(1), weights=played)  # 全デッキの平均を0にする
+    for p, colors in enumerate(PAIRS + ["他"]):
+        mean = np.average(count[pair == p], axis=0, weights=played[pair == p])
+        # points はその組の平均的なデッキでの差、cards は共通の点数に足すカードごとの差。
+        model["pairs"][colors] = item(extra[p, -1] + 40 * (mean - usual) @ change[p] - shift, 40 * mean @ change[p]) | {
+            "cards": {cards[i]["name"]: number(v) for i, v in zip(scored, change[p]) if number(v)}}
     MODEL.write_text(json.dumps(model, ensure_ascii=False, indent=1) + "\n", encoding="utf8", newline="\n")
 
 
@@ -195,11 +229,16 @@ def parse(text, names):
 
 
 def evaluate(ids, cards, model):
-    """要素ごとの点数（ポイント）。合計を平均勝率に足すと推定勝率になる。"""
-    stuck, lands, *themes = features(ids, [traits(c) for c in cards])
-    total = sum(model["cards"].get(cards[i]["name"], 0) for i in ids) * 40 / len(ids)
-    out = [("カードの点数", total - model["deck_mean"], "")]
-    for key, name, value, unit in (("stuck", "色の出やすさ", stuck, "色が足りず出せない見込み"),
+    """要素ごとの点数（ポイント）と、カード1枚ごとの点数。要素の合計を平均勝率に足すと推定勝率になる。"""
+    kinds = {i: traits(cards[i]) for i in set(ids)}
+    colors = main_colors(ids, kinds)
+    own = model["pairs"].get(colors) or model["pairs"]["他"]  # 2色でないデッキは共通の点数だけを使う
+    names = {i: cards[i]["name"] for i in kinds}
+    points = {i: model["cards"][n] + own["cards"].get(n, 0) for i, n in names.items() if n in model["cards"]}
+    total = sum(points.get(i, 0) for i in ids) * 40 / len(ids)
+    out = [("カードの点数", total - model["deck_mean"] - own["mean"], ""), ("色の組", own["points"], ja(colors))]
+    stuck, lands, *themes = features(ids, kinds)
+    for key, name, value, unit in (("stuck", "色の出やすさ", stuck, "色マナがそろわず出せない見込み"),
                                    ("lands", "土地の枚数", lands, "40枚換算")):
         m = model[key]
         out.append((name, m["points"] * (value - m["mean"]), f"{unit} {value:.1f}枚（平均 {m['mean']:.1f}枚）"))
@@ -208,18 +247,18 @@ def evaluate(ids, cards, model):
         if payoff:
             out.append((name, m["points"] * payoff * (member - m["mean"]),
                         f"見返り {payoff}枚・素材 {member}{unit}（見返りを使うデッキの平均 {m['mean']:.1f}{unit}）"))
-    return out
+    return out, points
 
 
 def report(ids, cards, names, model):
-    parts = evaluate(ids, cards, model)
+    parts, points = evaluate(ids, cards, model)
     lines = [f"推定勝率 {model['average'] + sum(p for _, p, _ in parts):.1f}%"
              f"（平均 {model['average']:.1f}%。17Lands利用者の平均的な腕前で、先後が半々の場合）\n"]
     lines += [f"{round(p, 1) + 0:+6.1f}  {name}{'  ' + note if note else ''}" for name, p, note in parts]
-    lines.append("\nカードの点数（1枚あたり）")
-    scored = [(model["cards"][cards[i]["name"]], n, names[i][1]) for i, n in Counter(ids).items()
-              if cards[i]["name"] in model["cards"]]
-    return "\n".join(lines + [f"{p:+6.2f}  {n} {name}" for p, n, name in sorted(scored, reverse=True)])
+    lines.append("\nカードの点数（1枚あたり。2色のデッキではその色での評価）")
+    count = Counter(ids)
+    return "\n".join(lines + [f"{points[i]:+6.2f}  {count[i]} {names[i][1]}"
+                              for i in sorted(points, key=points.get, reverse=True)])
 
 
 if __name__ == "__main__":
