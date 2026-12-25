@@ -7,7 +7,7 @@ MTG Arena の Star Trek (TRK) ドラフトを、17Lands の公開データを使
 ```sh
 # Python 3.11以降。追加パッケージ不要。元CSV（約84MB）は data/raw に保存し Git 管理外
 python3 scripts/fetch_trk.py
-# カードテキストなどを Scryfall から取得（cards.txt が必要）
+# 日英のカードテキストなどを Scryfall から取得（cards.txt が必要）
 python3 scripts/fetch_cards.py
 python3 -m unittest discover -s scripts
 ```
@@ -22,6 +22,7 @@ python3 -m unittest discover -s scripts
 |---|---:|---|
 | `cards.txt` | 341 | カード名。先頭行をID 0とする |
 | `cards.json` | 341 | カードのルール情報。ID順の配列 |
+| `cards_ja.json` | 341 | 日本語のカード名・タイプ・テキスト。ID順の配列 |
 | `packs.csv.gz` | 123,159 | draft_id, event_type, pack_number, cards |
 | `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, picks |
 | `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
@@ -29,6 +30,10 @@ python3 -m unittest discover -s scripts
 
 - `cards` と `picks` は空白区切りのカードID。同じカードは枚数分繰り返します。
 - **cards.json**: Scryfall の英語版。`id` と `name` は `cards.txt` と同じで、ほかは [Scryfall の項目名](https://scryfall.com/docs/api/cards)のまま（マナコスト、タイプ、テキスト、色、キーワード、レアリティ、P/T、出せるマナなど）。TRK 311枚と、パックに入るボーナスシート SDS 30枚。複数の版があるカードは番号が最小の版です。
+- **cards_ja.json**: `id`、`name`、`type_line`、`oracle_text` のみ。コストなどは同じ `id` の `cards.json` を参照します。
+  - 名前とテキストは Scryfall の日本語版。未収録の「All Good Things . . .」は [Gatherer](https://gatherer.wizards.com/TRK/ja-jp/226/all-good-things) の日本語版です。英語版と食い違う Drivnod のコストと自身の名前、Those Old Scientists の章番号は補正しました。
+  - タイプ行は Scryfall にないため、`scripts/types_ja.py` の対訳から組み立てています。
+  - 基本土地5枚は `oracle_text` が空です。注釈文は英語版にあっても省略されていることがあります。
 - **packs**: 各ラウンドの初手で、14枚すべてが見えている開封直後のパックのみ。`pack_number` は0〜2。
 - **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。
 - **decks**: 使用したメインデッキ（基本土地を含む）。同じドラフトで組み替えると `build_index` が変わります。サイドボードは `picks` とデッキの差分です。色は17Landsの判定で、main が主な色、splash がタッチ色（WUBRG順、空はタッチなし）。
