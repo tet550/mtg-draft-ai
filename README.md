@@ -67,6 +67,8 @@ Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](ht
 
 `data/trk/alsa.tsv` は辞書順にカード名、平均最終目撃手番、観測数、MTGJSONの色（WUBRGを下位ビット）、混成フラグを収録します。
 
+`data/trk/pick_rates.tsv` は17Landsの PremierDraft 利用者が各カードを取った確率です。1行目は見出しで、以降は辞書順。`seen` はそのカードがパックにあった選択回数（複数枚でも1回）、`taken` は取った回数、`rate` は `taken / seen`、`lift` は残りカードから1枚を一様に選ぶ場合の期待取得数に対する比です。`p1`〜`p14` はラウンド内の手番別の取得率で、観測30回未満は空欄です。
+
 ## 完成デッキの評価を最大化するピック
 
 ```sh
@@ -152,6 +154,7 @@ target/release/draft-cli trk-deck 42 0 | python3 scripts/judge.py --trials 10000
 | `cards.txt`、`packs.bin` | `python3 scripts/import_trk.py`（初回は元CSVを data/raw に保存） |
 | `data/cache/trk_cards.json` | `python3 scripts/trk_cards.py` |
 | `alsa.tsv` | `python3 scripts/trk_alsa.py` |
+| `pick_rates.tsv` | `python3 scripts/trk_pick_rate.py` |
 | `deck.tsv` | `python3 scripts/trk_deck.py` |
 | `archetypes.tsv` | `python3 scripts/archetypes.py data/raw/game_data_public.TRK.PremierDraftCombined.csv.gz` |
 | `type_reviews.md` | `python3 scripts/type_review.py` |
