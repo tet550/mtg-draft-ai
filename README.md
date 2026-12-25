@@ -24,7 +24,7 @@ python3 -m unittest discover -s scripts
 | `cards.json` | 341 | カードのルール情報。ID順の配列 |
 | `cards_ja.json` | 341 | 日本語のカード名・タイプ・テキスト。ID順の配列 |
 | `packs.csv.gz` | 123,159 | draft_id, event_type, pack_number, cards |
-| `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, picks |
+| `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, player_games, player_win_rate, picks |
 | `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
 | `games.csv.gz` | 221,574 | draft_id, build_index, match_number, game_number, on_play, won |
 
@@ -35,7 +35,7 @@ python3 -m unittest discover -s scripts
   - タイプ行は Scryfall にないため、`scripts/types_ja.py` の対訳から組み立てています。
   - 基本土地5枚は `oracle_text` が空です。注釈文は英語版にあっても省略されていることがあります。
 - **packs**: 各ラウンドの初手で、14枚すべてが見えている開封直後のパックのみ。`pack_number` は0〜2。
-- **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。
+- **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。`player_games`・`player_win_rate` は17Landsが付けたプレイヤーの試合数と勝率の区分。
 - **decks**: 使用したメインデッキ（基本土地を含む）。同じドラフトで組み替えると `build_index` が変わります。サイドボードは `picks` とデッキの差分です。色は17Landsの判定で、main が主な色、splash がタッチ色（WUBRG順、空はタッチなし）。
 - **games**: 1行1試合。`on_play` は1が先攻、0が後攻。`won` は1が勝ち。`draft_id` と `build_index` で decks に対応します。
 
@@ -46,6 +46,10 @@ python3 -m unittest discover -s scripts
 - 40枚でないデッキが4,774件あります（最大60枚）。除外していません。
 - デッキ+サイドボードがピック履歴と一致しないデッキ（基本土地を除く）が47件あります。
 - 色の値が試合によって異なるデッキが3件あり、最も多い値を採用しました。
+
+## 分析
+
+- [デッキ勝率・色分布・タッチの利用状況](data/trk/deck_stats.md): `python3 scripts/deck_stats.py` で再生成
 
 Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 抽出・加工しています。
 

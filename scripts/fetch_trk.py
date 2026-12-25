@@ -25,7 +25,7 @@ PACKS = 3
 BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest"}
 HEADERS = {
     "packs": ("draft_id", "event_type", "pack_number", "cards"),
-    "drafts": ("draft_id", "event_type", "wins", "losses", "picks"),
+    "drafts": ("draft_id", "event_type", "wins", "losses", "player_games", "player_win_rate", "picks"),
     "decks": ("draft_id", "build_index", "main_colors", "splash_colors", "cards"),
     "games": ("draft_id", "build_index", "match_number", "game_number", "on_play", "won"),
 }
@@ -64,9 +64,10 @@ def parse_draft(lines):
     ids = {name: i for i, name in enumerate(names)}
     fields = [header.index(k) for k in ("draft_id", "event_type", "event_match_wins", "event_match_losses",
                                         "pack_number", "pick_number", "pick")]
+    player_at = [header.index(k) for k in ("user_n_games_bucket", "user_game_win_rate_bucket")]
     if max(fields) >= pack_at:
         raise ValueError("列の並びが想定と異なります")
-    packs, drafts, stats = [], {}, Counter()
+    packs, drafts, players, stats = [], {}, {}, Counter()
     for line in lines:
         # 約700列の大半は不要なので、カード列は開封直後の行だけ読む。
         row = next(csv.reader([line[:400]]))
@@ -80,6 +81,7 @@ def parse_draft(lines):
             row = next(csv.reader([line]))
             if len(row) != len(header):
                 raise ValueError(f"列数が不正です: {draft} {turn}")
+            players[draft] = [row[i] for i in player_at]
             cards = [i for i, n in enumerate(row[pack_at:pack_at + len(names)]) if n != "0" for _ in range(int(n))]
             if len(cards) == PACK_SIZE:
                 packs.append((draft, event, pack, join(cards)))
@@ -88,7 +90,7 @@ def parse_draft(lines):
     if len({key[0] for key in drafts}) != len(drafts):
         raise ValueError("同じドラフトの種別または戦績が行によって異なります")
     stats["ピック記録が42手に満たないドラフト"] = sum(len(p) != PACKS * PACK_SIZE for p in drafts.values())
-    return names, {"packs": packs, "drafts": [(*key, join(p[t] for t in sorted(p))) for key, p in drafts.items()]}, stats, {}
+    return names, {"packs": packs, "drafts": [(*key, *players[key[0]], join(p[t] for t in sorted(p))) for key, p in drafts.items()]}, stats, {}
 
 
 def parse_game(lines):
@@ -151,7 +153,7 @@ def main():
         stats.update(counts)
         pools.update(decks)
 
-    drafts = {row[0]: Counter(map(int, row[4].split())) for row in tables["drafts"]}
+    drafts = {row[0]: Counter(map(int, row[-1].split())) for row in tables["drafts"]}
     if len(drafts) != len(tables["drafts"]) or not {draft for draft, _ in pools} <= drafts.keys():
         raise ValueError("ドラフトが重複しているか、対応するドラフトのない試合があります")
     basics = {names.index(n) for n in BASICS}
