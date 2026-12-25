@@ -1,4 +1,4 @@
-"""デッキの勝率・色分布・タッチの利用状況を集計し、data/trk/deck_stats.md に出力する。"""
+"""デッキの勝率・色分布・タッチの利用状況を集計し、archive/deck_stats.md に出力する。"""
 from collections import Counter, defaultdict
 import csv
 import gzip
@@ -164,7 +164,7 @@ def report(cards, games, decks):
     overall = rate(games)[0]
     count = len(decks)
     out = ["# TRK デッキ勝率の集計\n",
-           "`python3 scripts/deck_stats.py` で生成。17Lands利用者の8人ドラフト"
+           "`python3 archive/deck_stats.py` で生成。17Lands利用者の8人ドラフト"
            f"（{count:,}デッキ、{len(games):,}試合）が対象です。\n",
            "- 勝率は試合単位。±は95%信頼区間（同じドラフトの試合をまとめて計算）。"
            "デッキ数は1ドラフトにつき最も多く使った構成1つを数えます。\n"
@@ -275,5 +275,5 @@ def report(cards, games, decks):
 
 if __name__ == "__main__":
     text = report(*load())
-    (DATA / "deck_stats.md").write_text(text, encoding="utf8", newline="\n")
+    Path(__file__).with_suffix(".md").write_text(text, encoding="utf8", newline="\n")
     print(text)

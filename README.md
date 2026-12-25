@@ -2,6 +2,17 @@
 
 MTG Arena の Star Trek (TRK) ドラフトを、17Lands の公開データを使って研究するプロジェクト。0から再構築中で、以前の実装は `main` ブランチにあります。
 
+## デッキ評価関数
+
+完成したデッキのリストから、そのデッキの勝率を推定します。
+
+```sh
+# Python 3.11以降。追加パッケージ不要
+python3 scripts/deck_winrate.py デッキ.txt
+```
+
+デッキリストの形式、出力の読み方、Python からの呼び出し、当たり具合、使うときの注意は [デッキ評価関数の使い方](docs/deck_winrate.md) にまとめています。
+
 ## データ取得
 
 ```sh
@@ -27,6 +38,7 @@ python3 -m unittest discover -s scripts
 | `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, player_games, player_win_rate, picks |
 | `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
 | `games.csv.gz` | 221,574 | draft_id, build_index, match_number, game_number, on_play, won, hand, drawn |
+| `deck_model.json` | - | デッキ評価関数の点数。`scripts/fit_deck_winrate.py` で推定 |
 
 - `cards` と `picks` は空白区切りのカードID。同じカードは枚数分繰り返します。
 - **cards.json**: Scryfall の英語版。`id` と `name` は `cards.txt` と同じで、ほかは [Scryfall の項目名](https://scryfall.com/docs/api/cards)のまま（マナコスト、タイプ、テキスト、色、キーワード、レアリティ、P/T、出せるマナなど）。TRK 311枚と、パックに入るボーナスシート SDS 30枚。複数の版があるカードは番号が最小の版です。
@@ -47,13 +59,9 @@ python3 -m unittest discover -s scripts
 - デッキ+サイドボードがピック履歴と一致しないデッキ（基本土地を除く）が47件あります。
 - 色の値が試合によって異なるデッキが3件あり、最も多い値を採用しました。
 
-## 分析
+## 調査の記録
 
-- [デッキ勝率・色分布・タッチ・土地の枚数](data/trk/deck_stats.md): `python3 scripts/deck_stats.py` で再生成
-- [相方の色による採用カードの違い](data/trk/color_cards.md): `python3 scripts/color_cards.py` で再生成。`python3 scripts/color_cards.py BR UR` で2組の全カードを比較
-- [カードを引いた試合の勝率（色の組別）](data/trk/card_winrate.md): `python3 scripts/card_winrate.py` で再生成。カード名を渡すと個別に表示
-- [デッキリストからの勝率推定](data/trk/deck_winrate.md): `python3 scripts/deck_winrate.py デッキ.txt` で推定勝率と内訳を表示。点数は `data/trk/deck_model.json` にあり、`--fit` で推定し直す（NumPyが必要）
-- [シナジーの外部調査と検証](data/trk/synergy.md): 記事が挙げるシナジーと、試合データでの確認結果
+これまでの調査結果と集計スクリプトは [archive](archive/README.md) にあります。
 
 Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 抽出・加工しています。
 

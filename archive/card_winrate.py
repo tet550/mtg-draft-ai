@@ -1,11 +1,12 @@
 """単色カードを引いた試合の勝率を、主な色の2色の組ごとに調べる。
 
-引数なし: 代表カードを data/trk/card_winrate.md に出力。引数にカード名（日本語または英語の一部）を渡すと表示のみ。
+引数なし: 代表カードを archive/card_winrate.md に出力。引数にカード名（日本語または英語の一部）を渡すと表示のみ。
 --deck を付けると、引いたかどうかを問わずデッキに採用した試合で集計して表示する。
 """
 from collections import Counter, defaultdict
 import json
 from math import sqrt
+from pathlib import Path
 import sys
 
 from color_cards import heterogeneity, label
@@ -111,8 +112,8 @@ def rows_for(ids, color, cards, names, result, used):
 
 def report(cards, games, names, mono, result, used):
     out = ["# カードを引いた試合の勝率（色の組別）\n",
-           "`python3 scripts/card_winrate.py` で生成。カード名の一部を渡すと任意の単色カードを表示します"
-           "（例 `python3 scripts/card_winrate.py プラズマ連鎖`）。\n",
+           "`python3 archive/card_winrate.py` で生成。カード名の一部を渡すと任意の単色カードを表示します"
+           "（例 `python3 archive/card_winrate.py プラズマ連鎖`）。\n",
            "- 主な色が2色のデッキで、そのカードを初手または通常のドローで見た試合を集計（17LandsのGIH WRに近い値）。"
            "腕前・形式・先後の影響は除いています。\n"
            "- 数値は同じ組で引いた土地以外の全カードの平均との差（ポイント、±は95%信頼区間）。"
@@ -186,7 +187,7 @@ def main():
     if deck:
         text = "【--deck: デッキに採用した全試合で集計。以下の「引いた」「見た」は「採用した」と読み替え】\n\n" + text
     else:
-        (DATA / "card_winrate.md").write_text(text, encoding="utf8", newline="\n")
+        Path(__file__).with_suffix(".md").write_text(text, encoding="utf8", newline="\n")
     print(text)
 
 

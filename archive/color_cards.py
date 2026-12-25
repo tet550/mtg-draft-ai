@@ -1,10 +1,11 @@
 """主な色が2色のデッキで、相方の色によって単色カードの採用が変わるかを調べる。
 
-引数なし: data/trk/color_cards.md を生成。引数2つ（例 BR UR）: 共通する色の全カードの比較を表示。
+引数なし: archive/color_cards.md を生成。引数2つ（例 BR UR）: 共通する色の全カードの比較を表示。
 """
 from collections import Counter
 import json
 from math import erfc, exp, pi, sqrt
+from pathlib import Path
 import random
 import sys
 
@@ -73,9 +74,9 @@ def report():
     tests = sum(map(len, mono.values()))
     stats = {(c, p): summarize(groups[p], pools, mono[c]) for c in COLORS for p in PAIRS if c in p}
     out = ["# 相方の色による採用カードの違い\n",
-           "`python3 scripts/color_cards.py` で生成。主な色が2色のデッキ"
+           "`python3 archive/color_cards.py` で生成。主な色が2色のデッキ"
            f"（{sum(map(len, groups.values())):,}個、タッチの有無は問わない）について、単色カードの採用を4つの組で比べます。"
-           "2組の全カード比較は `python3 scripts/color_cards.py BR UR` のように指定します。\n",
+           "2組の全カード比較は `python3 archive/color_cards.py BR UR` のように指定します。\n",
            "- 採用枚数は1デッキあたりの平均。\n"
            "- 所持時の採用率は、ピックしたカードのうちメインデッキに入れた割合。"
            "採用枚数の差がピック段階のものか、構築段階のものかを見分ける目安です。\n"
@@ -144,5 +145,5 @@ if __name__ == "__main__":
         compare(*sys.argv[1:])
     else:
         text = report()
-        (DATA / "color_cards.md").write_text(text, encoding="utf8", newline="\n")
+        Path(__file__).with_suffix(".md").write_text(text, encoding="utf8", newline="\n")
         print(text)
