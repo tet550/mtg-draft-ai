@@ -52,6 +52,7 @@ python3 -m unittest discover -s scripts
 - [デッキ勝率・色分布・タッチ・土地の枚数](data/trk/deck_stats.md): `python3 scripts/deck_stats.py` で再生成
 - [相方の色による採用カードの違い](data/trk/color_cards.md): `python3 scripts/color_cards.py` で再生成。`python3 scripts/color_cards.py BR UR` で2組の全カードを比較
 - [カードを引いた試合の勝率（色の組別）](data/trk/card_winrate.md): `python3 scripts/card_winrate.py` で再生成。カード名を渡すと個別に表示
+- [デッキリストからの勝率推定](data/trk/deck_winrate.md): `python3 scripts/deck_winrate.py デッキ.txt` で推定勝率と内訳を表示。点数は `data/trk/deck_model.json` にあり、`--fit` で推定し直す（NumPyが必要）
 
 Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 抽出・加工しています。
 
