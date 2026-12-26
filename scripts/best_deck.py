@@ -300,7 +300,10 @@ class Search:
             cards = list(state.cards)
             for c in removed:
                 cards.remove(c)
-            return self.value(*self.mode.total(cards + added))[0]
+            cards += added
+            if sum(TRAITS[c]["land"] for c in cards) > self.mode.lands:  # 基本土地の枚数が負になる
+                return -math.inf
+            return self.value(*self.mode.total(cards))[0]
         total = state.total
         for c in added:
             total = [x + y for x, y in zip(total, state.table[c])]
@@ -415,7 +418,7 @@ class Search:
         return pick[::-1]
 
     def kick(self, pick, rng):
-        """揺さぶり: いくつかの訪問の取り方を無作為に変え、呪文の枚数を戻す。戻せなければ None。"""
+        """揺さぶり: いくつかの訪問の取り方を無作為に変え、呪文の枚数を戻す。戻せないか、土地が多すぎれば None。"""
         pick = list(pick)
         for _ in range(rng.choice(STRENGTHS)):
             v = rng.randrange(len(pick))
@@ -423,7 +426,8 @@ class Search:
         count = sum(self.spells[v][j] for v, j in enumerate(pick))
         for _ in range(1000):
             if count == self.mode.size:
-                return pick
+                lands = sum(len(self.options[v][j]) - self.spells[v][j] for v, j in enumerate(pick))
+                return pick if lands <= self.mode.lands else None
             v = rng.randrange(len(pick))
             now = self.spells[v][pick[v]]
             better = [j for j, n in enumerate(self.spells[v]) if (n > now if count < self.mode.size else n < now)]

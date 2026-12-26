@@ -159,7 +159,7 @@ def report(ids, cards, names, model):
     lines.append("\nカードの点数（1枚あたり。2色までのデッキではその色での評価）")
     count = Counter(ids)
     return "\n".join(lines + [f"{points[i]:+6.2f}  {count[i]} {names[i][1]}"
-                              for i in sorted(points, key=points.get, reverse=True)])
+                              for i in sorted(points, key=lambda i: (-points[i], i))])  # 同じ点数はIDの順
 
 
 if __name__ == "__main__":
