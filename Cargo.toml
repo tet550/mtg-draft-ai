@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/best-deck"]
+members = ["crates/best-deck", "crates/draft-web"]
 resolver = "3"
 
 [workspace.package]

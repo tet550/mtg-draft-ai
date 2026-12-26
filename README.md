@@ -10,6 +10,7 @@ MTG Arena の Star Trek (TRK) ドラフトを、17Lands の公開データを使
 | ドラフト環境 | 17Lands の実際のドラフトで取り方を試し、組めるデッキの推定勝率で比べる | [draft.md](docs/draft.md) | [検証](archive/best_deck_validation.md) |
 | 最高デッキ | 卓ごとの、取れたカードで組める推定勝率の最も高いデッキ（ピックの上限の目安）を探す | [best_deck.md](docs/best_deck.md) | [検証](archive/best_deck_validation.md) |
 | ピック（先読み） | 取ったカードと今のパックから、候補を順位付けする | [pick.md](docs/pick.md) | [方式の比較](archive/pick_methods.md)、[検証](archive/pick_validation.md) |
+| ドラフトのサイト | ブラウザで自分でドラフトし、デッキを組んで採点する | [web.md](docs/web.md) | - |
 
 ## デッキ評価関数
 
@@ -47,6 +48,20 @@ cargo run --release --locked -p best-deck --bin pick -- --table 3
 ```
 
 ファイルの形式、見込みの読み方、仕組み、精度は [ピックの使い方](docs/pick.md) にまとめています。
+
+## ドラフトのサイト
+
+ブラウザで、17Lands の実際のパックから42枚を取り、デッキを組んで、推定勝率で採点します。同じパックの17Lands の利用者、先読み、最高デッキと比べ、1手ごとのピックも振り返れます。計算はすべてブラウザの中で行います。
+
+```sh
+# 初回だけ: WebAssembly を作れるようにする
+rustup target add wasm32-unknown-unknown
+# target/web に組み立てて、http://localhost:8000 で開く
+python3 scripts/build_web.py
+python3 -m http.server -d target/web
+```
+
+画面の使い方、仕組み、コマンドとの違いは [ドラフトのサイトの使い方](docs/web.md) にまとめています。
 
 ## データ取得
 
