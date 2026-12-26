@@ -20,9 +20,11 @@ python3 scripts/deck_winrate.py デッキ.txt
 ```sh
 # 卓3の最高デッキと、そのためのピック
 python3 scripts/best_deck.py --seed 3
+# Rust 版（rustup の stable。外部クレート不要）。同じ結果を約50倍の速さで出す
+cargo run --release --locked -p best-deck -- --seed 3
 ```
 
-卓の作り方、デッキの条件、ほかのピックとの比べ方、精度は [最高デッキの使い方](docs/best_deck.md) にまとめています。
+卓の作り方、デッキの条件、ほかのピックとの比べ方、精度、Rust 版は [最高デッキの使い方](docs/best_deck.md) にまとめています。
 
 ## データ取得
 

@@ -13,7 +13,7 @@ python3 scripts/best_deck.py --seed 3
 python3 scripts/best_deck.py --seed 0 --tables 100 > best.csv
 ```
 
-卓の番号（`--seed`）が同じなら、パックも結果も同じです。1卓に約3秒かかります（4コアで200卓に約2分半）。
+卓の番号（`--seed`）が同じなら、パックも結果も同じです。1卓に約3秒かかります（4コアで200卓に約2分半）。同じ結果を約50倍の速さで出す [Rust 版](#rust-版) もあります。
 
 ### 出力
 
@@ -73,7 +73,7 @@ CSV の列は `seed`（卓の番号）、`colors`（主な色）、`lands`（土
 
 ### ほかのピックと比べる
 
-`draft(パック, 取り方)` で、同じ卓を席0に別の取り方をさせて進められます。取り方は、手番（0〜41）とパック（カードIDのリスト）を受け取り、取るカードの位置を返す関数です。`pool_deck(取ったカード)` は、取ったカードだけで組める最も推定勝率の高いデッキを、最高デッキと同じ条件と探し方で求めます（1回0.1秒以下）。
+`draft(パック, 取り方)` で、同じ卓を席0に別の取り方をさせて進められます。取り方は、手番（0〜41）とパック（カードIDのリスト）を受け取り、取るカードの位置を返す関数です。`pool_deck(取ったカード)` は、取ったカードだけで組める最も推定勝率の高いデッキを、最高デッキと同じ条件と探し方で求めます（1回約0.25秒）。
 
 ```python
 import best_deck as b
@@ -94,6 +94,66 @@ print(f"推定勝率 {win:.1f}%（最高デッキ {best.win:.1f}%）")  # 推定
 ```
 
 取ったカードで、主な色が1〜2色の40枚のデッキか、構成の範囲に入るデッキを組めないときは、`pool_deck` は `ValueError` を出します。色を決めずに取ると、たいてい組めません。席1〜7と同じ取り方では、試した10卓のすべてで組めませんでした。
+
+## Rust 版
+
+`crates/best-deck` は同じ探索の Rust 版です。同じ卓、同じ取ったカードに対して、Python 版と同じ結果を出します。外部クレートは使いません。データは実行ファイルに埋め込み、`packs.csv.gz` はビルドのときに展開します。
+
+```sh
+# rustup の stable（rust-toolchain.toml）で動きます。初回はビルドに約10秒かかります
+cargo run --release --locked -p best-deck -- --seed 3
+cargo run --release --locked -p best-deck -- --seed 0 --tables 200 > best.csv
+```
+
+引数と出力は Python 版と同じです。4コアの環境での時間です。
+
+| 処理 | Python | Rust |
+|---|---:|---:|
+| 1卓（`--seed 3`） | 3.1秒 | 0.07秒 |
+| 200卓（`--tables 200`） | 2分32秒 | 3.1秒 |
+| `pool_deck` 1回 | 0.24秒 | 0.004秒 |
+
+### Python 版と同じ結果にする
+
+推定勝率がわずかに違うだけでも探索の進み方が変わり、別のデッキになることがあります。そのため浮動小数点の計算を Python 版と同じ順に行います。
+
+- 特徴の和は、Python の `sum()` と同じ補正つきの足し算で、カードの順に足します。1枚の出し入れは、Python 版と同じく単純な足し算と引き算です。
+- 乱数は Python の `random.Random` と同じ列を出します。
+- 同じ値のときの並べ替えの順や、最大値の選び方（最初のもの）も Python 版に合わせています。
+
+卓0〜199の CSV、卓0〜29と卓100の表示、取ったカード200組の `pool_deck`（デッキと推定勝率、組めないときのエラー）、341枚のカードの性質、`deck_winrate.py` の表示が、Python 版と1文字も違わないことを確かめました。
+
+### 速くするための工夫
+
+どれも、全部を計算し直すのと同じ値になる範囲で行っています。
+
+- 色マナがそろわない見込みは、基本土地以外の土地の色源の数で決まります。色源の数の組ごとに表を作って使い回します。
+- 取り方を変えたときの特徴の和は、元のデッキと先頭が同じ部分までの途中の和から足し始めます。整数だけの列は足す順によらず同じ値になるので、行ごとに足し引きします。
+- 色マナの記号のないカードは、色マナがそろわない見込みが0なので足しません。1つのデッキから試す変更のうち、抜くカードが同じものは、残りのカードの和を使い回します。
+
+### Rust から呼ぶ
+
+Python 版と同じ名前の関数があります。エラーは説明の文字列を `Err` で返します。
+
+```rust
+use best_deck::{PACK_SIZE, data::data, draft, pool_deck, solve, winrate::color_bit};
+
+let opened = draft::open_packs(3); // 卓3の24パック
+let (d, mask) = (data(), color_bit('W') | color_bit('U'));
+// 例: 白か青で唱えられるカードのうち、その手番の取得率が最も高いカード（同じなら前のカード）。
+let picks = draft::draft(&opened, |step, pack| {
+    let castable = |&i: &usize| d.traits[pack[i] as usize].needs.iter().all(|(k, _)| k.bits & mask != 0);
+    let mut ok: Vec<usize> = (0..pack.len()).filter(castable).collect();
+    if ok.is_empty() {
+        ok = (0..pack.len()).collect();
+    }
+    let rate = |i: usize| d.rates[pack[i] as usize].by_turn[step % PACK_SIZE];
+    ok.into_iter().reduce(|a, b| if rate(b) > rate(a) { b } else { a }).unwrap()
+});
+let (deck, win) = pool_deck(&picks)?; // 取ったカードで組めるデッキ（基本土地を含む40枚のカードID）と推定勝率
+let best = solve(3)?; // 卓3の最高デッキ。best.win が推定勝率
+println!("推定勝率 {win:.1}%（最高デッキ {:.1}%）", best.win); // 推定勝率 59.1%（最高デッキ 66.0%）
+```
 
 ## 卓
 
