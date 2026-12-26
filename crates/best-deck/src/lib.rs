@@ -1,7 +1,7 @@
 //! 最高デッキ: 17Lands の実際のドラフトの卓で、席0（17Lands の利用者）が取れたカードから組める最も推定勝率の高いデッキを探す。
 //!
 //! scripts/best_deck.py の Rust 版。データ（data/trk）は実行ファイルに埋め込む。同じ卓・同じ取ったカードに対して、
-//! Python 版と同じデッキと推定勝率を出す。使い方は docs/best_deck.md を参照。
+//! Python 版と同じデッキと推定勝率を出す。使い方は docs/best_deck.md と docs/draft.md を参照。
 
 pub mod data;
 pub mod draft;

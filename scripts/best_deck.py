@@ -1,6 +1,7 @@
 """最高デッキ: 17Lands の実際のドラフトの卓で、席0（17Lands の利用者）が取れたカードから組める最も推定勝率の高いデッキを探す。
 
-ピックの精度の上限の目安にする。使い方は docs/best_deck.md を参照。Python 3.11+
+ピックの精度の上限の目安にする。卓で別の取り方を試す draft と、取ったカードから組む pool_deck もある。
+使い方は docs/best_deck.md と docs/draft.md を参照。Python 3.11+
 """
 import argparse
 from collections import Counter
