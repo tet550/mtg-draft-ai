@@ -2,10 +2,14 @@
 //!
 //! scripts/best_deck.py の Rust 版。データ（data/trk）は実行ファイルに埋め込む。同じ卓・同じ取ったカードに対して、
 //! Python 版と同じデッキと推定勝率を出す。使い方は docs/best_deck.md と docs/draft.md を参照。
+//!
+//! pick は、この環境で作ったピック（先読み）。Python 版はない。使い方は docs/pick.md を参照。
 
+pub mod cli;
 pub mod data;
 pub mod draft;
 mod json;
+pub mod pick;
 pub mod pyrandom;
 pub mod search;
 pub mod winrate;
@@ -125,63 +129,91 @@ pub fn pool_deck(picks: &[Card]) -> Result<(Vec<Card>, f64), String> {
     Ok((s.mode.ids(&state.cards, state.split), state.win))
 }
 
-/// 卓の最高デッキの表示（推定勝率の内訳とピック）。
-pub fn show(number: usize) -> Result<String, String> {
-    let best = solve(data::table(number)?)?;
+/// デッキの主な色、土地の枚数、基本土地の内訳の表示。
+fn outline(deck: &[Card]) -> String {
     let d = data::data();
-    let names: String = best
-        .colors
+    let colors: String = winrate::main_colors(deck)
         .chars()
         .map(|c| ["白", "青", "黒", "赤", "緑"][winrate::COLORS.find(c).unwrap()])
         .collect();
-    let basics: Vec<String> = winrate::counter(&best.deck)
+    let basics: Vec<String> = winrate::counter(deck)
         .into_iter()
         .filter(|(c, _)| d.basic.contains(c))
         .map(|(c, n)| format!("{} {n}枚", d.cards[c as usize].japanese))
         .collect();
-    let japanese = |card: Card| d.cards[card as usize].japanese.as_str();
+    format!(
+        "{colors}・土地{}枚（基本土地 {}）",
+        lands(deck),
+        basics.join("・")
+    )
+}
+
+fn lands(deck: &[Card]) -> usize {
+    let traits = &data::data().traits;
+    deck.iter().filter(|&&c| traits[c as usize].land).count()
+}
+
+/// 手番ごとのピックの表示。used はデッキに入れるカードを取った手番か、note は利用者のカードに添える言葉。
+fn list(
+    table: &Table,
+    picks: &[Option<Card>],
+    used: &[bool],
+    note: impl Fn(usize) -> String,
+) -> Vec<String> {
+    let japanese = |card: Card| data::data().cards[card as usize].japanese.as_str();
+    let line = |(step, &card): (usize, &Option<Card>)| {
+        let human = table.picks[step];
+        format!(
+            "{}-{:<2} {} {}{}",
+            step / PACK_SIZE + 1,
+            step % PACK_SIZE + 1,
+            if used[step] { '*' } else { ' ' },
+            card.map_or("（取れるカードなし）", japanese),
+            if card == Some(human) {
+                String::new()
+            } else {
+                format!("（{}{}）", japanese(human), note(step))
+            }
+        )
+    };
+    picks.iter().enumerate().map(line).collect()
+}
+
+/// 卓の最高デッキの表示（推定勝率の内訳とピック）。
+pub fn show(number: usize) -> Result<String, String> {
+    let best = solve(data::table(number)?)?;
     let mut lines = vec![
         format!(
-            "卓 {number}（ドラフト {}）の最高デッキ: {names}・土地{}枚（基本土地 {}）",
+            "卓 {number}（ドラフト {}）の最高デッキ: {}",
             best.table.draft_id,
-            best.lands,
-            basics.join("・")
+            outline(&best.deck)
         ),
         winrate::report(&best.deck),
         String::new(),
         "ピック（* はデッキに入れるカード。括弧は、17Lands の利用者が違うカードを取った手番の、利用者のカード）"
             .to_string(),
     ];
-    for (step, &card) in best.picks.iter().enumerate() {
-        let mark = if best.planned[step] { '*' } else { ' ' };
-        let human = best.table.picks[step];
-        let name = card.map_or("（取れるカードなし）", japanese);
-        let other = if card == Some(human) {
-            String::new()
-        } else {
-            format!("（{}）", japanese(human))
-        };
-        lines.push(format!(
-            "{}-{:<2} {mark} {name}{other}",
-            step / PACK_SIZE + 1,
-            step % PACK_SIZE + 1,
-        ));
-    }
+    lines.extend(list(&best.table, &best.picks, &best.planned, |_| {
+        String::new()
+    }));
     Ok(lines.join("\n"))
+}
+
+/// デッキの CSV の欄: colors, lands, winrate, cards（デッキのカードIDの昇順）。
+fn columns(deck: &[Card], win: f64) -> String {
+    let mut ids = deck.to_vec();
+    ids.sort_unstable();
+    let ids: Vec<String> = ids.iter().map(Card::to_string).collect();
+    let colors = winrate::main_colors(deck);
+    format!("{colors},{},{win:.2},{}", lands(deck), ids.join(" "))
 }
 
 /// CSV の1行: table, draft_id, colors, lands, winrate, cards（デッキのカードIDの昇順）。
 pub fn row(number: usize) -> Result<String, String> {
     let best = solve(data::table(number)?)?;
-    let mut deck = best.deck;
-    deck.sort_unstable();
-    let cards: Vec<String> = deck.iter().map(Card::to_string).collect();
     Ok(format!(
-        "{number},{},{},{},{:.2},{}",
+        "{number},{},{}",
         best.table.draft_id,
-        best.colors,
-        best.lands,
-        best.win,
-        cards.join(" ")
+        columns(&best.deck, best.win)
     ))
 }

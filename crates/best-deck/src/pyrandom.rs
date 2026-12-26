@@ -96,6 +96,12 @@ impl PyRandom {
         }
     }
 
+    /// random(): 0以上1未満。
+    pub fn random(&mut self) -> f64 {
+        let (a, b) = (self.next_u32() >> 5, self.next_u32() >> 6);
+        (a as f64 * 67_108_864.0 + b as f64) / 9_007_199_254_740_992.0
+    }
+
     /// choice(seq)。
     pub fn choice<T: Copy>(&mut self, items: &[T]) -> T {
         items[self.below(items.len())]

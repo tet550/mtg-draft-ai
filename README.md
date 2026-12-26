@@ -26,6 +26,19 @@ cargo run --release --locked -p best-deck -- --table 3
 
 卓と取れるカード、取り方の試し方と比べ方は [ドラフト環境の使い方](docs/draft.md)、最高デッキの条件、探し方、精度、Rust 版は [最高デッキの使い方](docs/best_deck.md) にまとめています。
 
+## ピック
+
+取ったカードと今のパックから、どのカードを取るとよいかを順位付けします。候補ごとに残りのドラフトを何通りも試し、仕上がるデッキの推定勝率の平均で比べます。
+
+```sh
+# 取ったカードと今のパックを書いたファイルから、候補を順位付けする（Rust 版のみ）
+cargo run --release --locked -p best-deck --bin pick -- list.txt
+# ドラフト環境の卓3で、42手をピックする
+cargo run --release --locked -p best-deck --bin pick -- --table 3
+```
+
+ファイルの形式、見込みの読み方、仕組み、精度は [ピックの使い方](docs/pick.md) にまとめています。
+
 ## データ取得
 
 ```sh

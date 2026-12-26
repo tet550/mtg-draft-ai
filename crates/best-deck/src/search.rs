@@ -3,6 +3,8 @@
 //! 推定勝率は deck_winrate と同じ式を、カードごとの特徴の和から計算する。浮動小数点の計算は Python と同じ順に行う:
 //! 特徴の和は列ごとに py_sum（Mode::total）、1枚ずつの増減は単純な足し算と引き算。
 
+pub mod estimate;
+
 use crate::data::{Card, DECK, data};
 use crate::draft::Visit;
 use crate::pyrandom::PyRandom;
@@ -406,6 +408,14 @@ impl Mode {
             castable *= 1.0 - d.short40(counts.count[k * counts.splits + j], self.draws[slot], n);
         }
         1.0 - castable
+    }
+
+    /// 番号 slot のカードを1枚入れたときの値の見積もり。テーマと構成の範囲は見ず、基本土地は半分ずつとする。
+    fn worth(&self, slot: usize, counts: &Counts) -> f64 {
+        let f = self.fixed_row(slot);
+        f[0] + self.per_average * f[1] / self.size as f64
+            + self.slope * f[2]
+            + data().model.stuck_points * self.stuck(slot, counts, counts.splits / 2)
     }
 
     /// 基本土地の配分ごとの、カードごとの色マナがそろわない見込みの表。
@@ -1149,16 +1159,10 @@ impl Search {
     pub fn initial(&self) -> Option<Vec<usize>> {
         let mode = &self.mode;
         let counts = mode.counts(&[]);
-        let coef = data().model.stuck_points;
         let mut value = vec![None; mode.spells.len() + mode.nonbasic.len()];
         for &c in &mode.spells {
             let slot = mode.slot(c);
-            let f = &mode.fixed[slot * mode.stk..];
-            value[slot] = Some(
-                f[0] + mode.per_average * f[1] / mode.size as f64
-                    + mode.slope * f[2]
-                    + coef * mode.stuck(slot, &counts, counts.splits / 2),
-            );
+            value[slot] = Some(mode.worth(slot, &counts));
         }
         let size = mode.size;
         let mut best = vec![f64::NEG_INFINITY; size + 1]; // 呪文の枚数ごとの値の和の最大

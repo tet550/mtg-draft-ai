@@ -4,7 +4,7 @@ use crate::data::{Card, PACK_SIZE, ROUNDS, TURNS, Table};
 
 pub const SEATS: usize = 8;
 const FIRST: usize = SEATS; // ラウンドごとに、初めて見るパックの数
-const WHEEL: usize = PACK_SIZE - SEATS; // ラウンドの1〜6手目に見るパックは、8手後にもう一度回ってくる
+pub const WHEEL: usize = PACK_SIZE - SEATS; // ラウンドの1〜6手目に見るパックは、8手後にもう一度回ってくる
 
 /// 席0が手番 step（各ラウンドの1〜6手目）に card を取ったとき、8手後に回ってくるパック。
 ///
@@ -24,9 +24,17 @@ pub fn wheel(table: &Table, step: usize, card: Card) -> Vec<Card> {
 ///
 /// 各ラウンドの1〜8手目は実測のパック、9〜14手目は8手前に取ったカードによる wheel のパックから取る。
 /// パックが空の手番（6手目に、14手目に戻ってくるはずの1枚を取ったときの14手目）のピックは None。
-pub fn draft(table: &Table, mut choose: impl FnMut(usize, &[Card]) -> usize) -> Vec<Option<Card>> {
-    let mut picks: Vec<Option<Card>> = Vec::with_capacity(TURNS);
-    for step in 0..TURNS {
+pub fn draft(table: &Table, choose: impl FnMut(usize, &[Card]) -> usize) -> Vec<Option<Card>> {
+    resume(table, Vec::with_capacity(TURNS), choose)
+}
+
+/// picks まで取ったあとを、卓 table のパックから draft と同じように最後まで取る。
+pub fn resume(
+    table: &Table,
+    mut picks: Vec<Option<Card>>,
+    mut choose: impl FnMut(usize, &[Card]) -> usize,
+) -> Vec<Option<Card>> {
+    for step in picks.len()..TURNS {
         let pack = if step % PACK_SIZE < FIRST {
             table.packs[step].clone()
         } else {
