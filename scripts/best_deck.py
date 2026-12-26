@@ -149,7 +149,7 @@ class Mode:
                      - stuck["points"] * (stuck["usual"][0] + stuck["usual"][1] * more + stuck["usual"][2] * more ** 2))
         self.per_average = more * (worth[3] - stuck["points"] * stuck["usual"][3])
         self.spells = sorted(c for c in seen if not TRAITS[c]["land"] and self.castable(c))
-        self.nonbasic = sorted(c for c in seen if TRAITS[c]["land"] and c not in BASIC_ID.values())
+        self.nonbasic = sorted(c for c in seen if TRAITS[c]["land"] and c not in BASIC_ID.values() and self.usable(c))
         self.keys = sorted({k for c in self.spells for k in TRAITS[c]["needs"]})
         # 特徴: 点数、ターン、重いカード、クリーチャー、2マナ以下、マナ総量、主な色ごとの必要なカード、
         # テーマごとの見返りと素材、基本土地の配分ごとの色マナがそろわない見込み。
@@ -171,6 +171,15 @@ class Mode:
 
     def castable(self, card):
         return all(set(key) & set(self.colors) for key in TRAITS[card]["needs"])
+
+    def usable(self, land):
+        """起動型能力のコストの色がすべて主な色で、色マナを出すなら主な色を1色以上出す土地か。
+
+        評価関数は能力やマナに要る色を見ずに点数を足すので、デッキの色では使えない土地（主な色にない色で起動する
+        異常現象の土地など）を除く。
+        """
+        t = TRAITS[land]
+        return set(t["uses"]) <= set(self.colors) and (not t["sources"] or bool(set(t["sources"]) & set(self.colors)))
 
     def vectors(self, lands):
         """基本土地以外の土地の組に対する、カードごとの特徴。色源の数が同じ組は同じ値を共有する。"""

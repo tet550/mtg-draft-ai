@@ -80,11 +80,13 @@ pub struct Key {
     pub bits: u8,
 }
 
-/// カードの性質: 土地か、出せる色、必要な色マナ（記号の初出順）、ターン、テーマの見返り・素材か。
+/// カードの性質: 土地か、出せる色、起動型能力のコストの色、必要な色マナ（記号の初出順）、ターン、
+/// テーマの見返り・素材か。
 #[derive(Clone, Debug)]
 pub struct Traits {
     pub land: bool,
     pub sources: u8,
+    pub uses: u8,
     pub needs: Vec<(Key, usize)>,
     pub turn: usize,
     pub payoff: [bool; 5],
@@ -106,6 +108,7 @@ pub fn traits(kind: &str, oracle: &str, cost: &str, cmc: f64) -> Traits {
     Traits {
         land: kind.contains("Land"),
         sources,
+        uses: ability_colors(&strip(&text, '"', '"')),
         needs: needs(cost),
         turn: (cmc as usize).max(1),
         payoff: payoffs(&text),
@@ -140,6 +143,26 @@ fn tapped_colors(mana: &str) -> u8 {
         };
         bits |= color_bits(&after[..end]);
         rest = &after[end + 1..];
+    }
+    bits
+}
+
+/// 起動型能力のコスト（各行の最初の「:」より前）の記号（re.findall(r"\{[^}]+\}", cost)）にある色。
+fn ability_colors(text: &str) -> u8 {
+    let mut bits = 0;
+    for line in text.split('\n') {
+        let Some(colon) = line.find(':') else {
+            continue;
+        };
+        let mut rest = &line[..colon];
+        while let Some(start) = rest.find('{') {
+            let after = &rest[start + 1..];
+            let Some(end) = after.find('}') else {
+                break;
+            };
+            bits |= color_bits(&after[..end]);
+            rest = &after[end + 1..];
+        }
     }
     bits
 }

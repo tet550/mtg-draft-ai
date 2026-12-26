@@ -225,10 +225,15 @@ impl Mode {
             .copied()
             .filter(|&c| !traits[c as usize].land && castable(c))
             .collect();
+        // 起動型能力のコストの色がすべて主な色で、色マナを出すなら主な色を1色以上出す土地（best_deck.py の usable）。
+        let usable = |c: Card| {
+            let t = &traits[c as usize];
+            t.uses & !mask == 0 && (t.sources == 0 || t.sources & mask != 0)
+        };
         let nonbasic: Vec<Card> = seen
             .iter()
             .copied()
-            .filter(|&c| traits[c as usize].land && !d.basic.contains(&c))
+            .filter(|&c| traits[c as usize].land && !d.basic.contains(&c) && usable(c))
             .collect();
         let mut keys: Vec<Key> = spells
             .iter()

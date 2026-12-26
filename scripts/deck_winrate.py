@@ -33,7 +33,7 @@ HEAVY = 5  # マナカーブは、マナ総量がこれ以上のカードの枚�
 
 
 def traits(card):
-    """カードの性質: 土地か、出せる色、必要な色マナ、テーマの見返り・素材か。"""
+    """カードの性質: 土地か、出せる色、起動型能力のコストの色、必要な色マナ、テーマの見返り・素材か。"""
     return read_card(card["type_line"], card["oracle_text"], card["mana_cost"], card["cmc"])
 
 
@@ -46,8 +46,12 @@ def read_card(kind, oracle, cost, cmc):
         sources = "WUBRG"
     else:
         sources = "".join(re.findall("[WUBRG]", "".join(re.findall(r"\{T\}: Add ([^.]*)\.", mana))))
+    # 起動型能力のコスト（各行の最初の「:」より前）の記号にある色。トークンの能力（引用符の中）は除く。
+    costs = [line.split(":", 1)[0] for line in re.sub(r'"[^"]*"', "", text).split("\n") if ":" in line]
+    uses = "".join(c for c in "WUBRG" if any(c in s for cost in costs for s in re.findall(r"\{[^}]+\}", cost)))
     symbols = ("".join(re.findall("[WUBRG]", s)) for s in re.findall(r"\{[^}]+\}", cost))
-    return {"land": "Land" in kind, "sources": sources, "needs": Counter(filter(None, symbols)), "turn": max(1, int(cmc)),
+    return {"land": "Land" in kind, "sources": sources, "uses": uses, "needs": Counter(filter(None, symbols)),
+            "turn": max(1, int(cmc)),
             "payoff": [bool(re.search(p, text)) for p, _, _ in THEMES.values()],
             "member": [bool(m(kind, text)) for _, m, _ in THEMES.values()]}
 
