@@ -67,11 +67,12 @@ h1 { font-size: 15px; line-height: 1.4; }
 #windows i { height: 9px; border-radius: 4px; border: 1.5px solid var(--line); }
 #windows .lit { background: var(--lit); border-color: light-dark(#a8780a, #0000); }
 #windows .now { border-color: var(--red); background: var(--red); }
-nav { display: flex; }
-nav button { border-radius: 0; margin-inline-start: -1.5px; }
-nav button:first-child { border-radius: 8px 0 0 8px; }
-nav button:last-child { border-radius: 0 8px 8px 0; }
-nav [aria-current=step] { background: var(--ink); border-color: var(--ink); color: var(--hull); opacity: 1; }
+nav, .looks { display: flex; }
+:is(nav, .looks) button { border-radius: 0; margin-inline-start: -1.5px; }
+:is(nav, .looks) button:first-child { border-radius: 8px 0 0 8px; }
+:is(nav, .looks) button:last-child { border-radius: 0 8px 8px 0; }
+.looks button { padding-inline: 12px; }
+nav [aria-current=step], :is(.looks, .tabs) [aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--hull); opacity: 1; }
 #tables { position: relative; }
 summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 6px; list-style: none; }
 summary::-webkit-details-marker { display: none; }
@@ -115,18 +116,25 @@ aside { display: grid; gap: 20px; align-content: start; }
 .card .text { margin: 0 5px 5px; padding: 6px 7px; min-height: 34px; border-radius: 6px; background: #fffefad9; }
 .card .text > .pip { display: block; width: 40px; height: 40px; margin: 12px auto; }
 .card .size { justify-self: end; margin: -14px 9px 5px; padding: 0 8px; font-size: 15px; font-weight: 700; border-radius: 6px; background: linear-gradient(#fff6, #fff6), var(--b); box-shadow: 0 0 0 1.5px var(--print); }
-.card .foot { min-height: 28px; padding: 4px 6px; background: var(--print); color: #fff; font-weight: 600; text-align: center; }
-.card .foot:empty { display: none; }
-.card .foot span { color: #ffb3a5; }
-.card .again { position: absolute; inset: auto 0 0; padding: 4px; background: var(--print); color: #fff; font-weight: 600; text-align: center; visibility: hidden; }
-.card[aria-pressed=true] .again { visibility: visible; }
-.card[aria-pressed=true] .size { visibility: hidden; }
-.hints .again { bottom: 28px; }
+button > .foot { min-height: 28px; padding: 4px 6px; background: var(--print); color: #fff; font-weight: 600; text-align: center; }
+button > .foot:empty { display: none; }
+button > .foot span { color: #ffb3a5; }
+.again { position: absolute; inset: auto 0 0; padding: 4px; background: var(--print); color: #fff; font-weight: 600; text-align: center; visibility: hidden; }
+[aria-pressed=true] .again { visibility: visible; }
+[aria-pressed=true] .size { visibility: hidden; }
+.hints button > .again { bottom: 28px; }
+/* カードの画像。文面の札に重ねる。比と色は変えず、下端の作者名と著作権の行には何も重ねない */
+.scan { display: grid; gap: 4px; align-content: start; padding: 0; font-size: 13px; line-height: 1.45; background: none; border: 0; border-radius: 9px; }
+.scan > .foot { border-radius: 6px; }
+.card img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.card:has(img) { aspect-ratio: 672 / 936; border-radius: 4.75% / 3.4%; }
+.card:has(img) .again { bottom: 45%; }
 .card:has(.size) .text { padding-block-end: 14px; }
 .lines > span { display: block; }
 .lines > span + span { margin-block-start: .5em; }
 
-.pack { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, calc(50% - 5px)), 1fr)); gap: 10px; }
+.pack { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--least, 150px), calc(50% - 5px)), 1fr)); gap: 10px; }
+.pack.image { --least: 140px; }
 /* 次のパックは隣の席から来る。2パック目は逆回り */
 .passed { animation: pass .16s ease-out; }
 .back { --from: -14px; }
@@ -145,23 +153,32 @@ button .lines > span + span::before { content: "\A"; white-space: pre; }
 }
 .strip b { font-weight: 600; }
 button.strip { min-height: 44px; }
-@media (hover: hover) { button.strip:hover, button.card:hover { box-shadow: 0 0 0 2px var(--ink); } }
+@media (hover: hover) { button.strip:hover, button.card:hover, .scan:hover .card { box-shadow: 0 0 0 2px var(--ink); } }
 .strip .cost { flex: 0 1 auto; flex-wrap: wrap; }
 .strip em { margin-inline-start: 6px; font-style: normal; font-weight: 700; }
 
 .peek .main { width: 100%; margin-block-start: 10px; }
 .peek .full { font-size: 14px; }
+.peek { --wide: clamp(260px, (100vh - 270px) * .718, 300px); }
+.peek .full:has(img) { width: min(100%, var(--wide)); margin-inline: auto; }
 .pool ul { display: grid; gap: 3px; margin-block: 2px 10px; }
 .counts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-block: 6px 10px; font-weight: 600; }
 .counts span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* デッキ作成 */
 .curve { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, calc(50% - 5px)), 1fr)); gap: 14px 10px; align-items: start; }
-.curve > .note { grid-column: 1 / -1; padding: 20px; border: 1.5px dashed var(--line); border-radius: 10px; }
+.curve > .note { grid-column: 1 / -1; width: 100%; padding: 20px; border: 1.5px dashed var(--line); border-radius: 10px; }
 .group { display: grid; gap: 4px; }
 .group h4 { display: flex; justify-content: space-between; border-block-end: 1.5px solid var(--line); }
 .group .strip { align-content: center; }
-.rest .strip, .rest .card { opacity: .82; }
+/* 画像や文面のときは、マナ総量ごとの組を横へ続ける。--n は組の枚数、--one は1枚の幅と間隔 */
+#deck .curve:not(.name) { display: flex; flex-wrap: wrap; gap: 14px 8px; }
+.curve.image { --one: 126px; }
+.curve.text { --one: 174px; }
+:is(.image, .text) .group { flex: 0 1 calc(var(--n) * var(--one) - 8px); grid-template-columns: repeat(auto-fill, minmax(calc(var(--one) - 16px), 1fr)); gap: 8px; }
+:is(.image, .text) h4 { grid-column: 1 / -1; }
+:is(.image, .text) .none { display: none; }
+.rest .strip, .rest button.card { opacity: .82; }
 .colors { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; border: 0; margin: 0; }
 .colors legend { float: inline-start; margin-block: 9px; margin-inline-end: 8px; font-weight: 600; }
 .colors button { display: inline-flex; align-items: center; gap: 6px; padding-inline: 12px; }
@@ -235,7 +252,6 @@ textarea { display: block; width: 100%; margin-block-start: 8px; padding: 10px; 
 
 #compare { display: grid; gap: 14px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-.tabs [aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--hull); }
 
 footer { padding-block: 36px 48px; background: var(--panel); border-block-start: 4px solid var(--red); font-size: 15px; }
 footer dl { display: grid; grid-template-columns: 7em minmax(0, 60em); gap: 10px 20px; margin-block: 14px 22px; }
@@ -247,16 +263,21 @@ footer p { max-width: 70em; font-size: 13px; color: var(--dim); }
   aside { position: sticky; top: 12px; align-self: start; display: flex; flex-direction: column; max-height: calc(100vh - 24px); }
   .pool { overflow: auto; }
   .peek { flex: none; height: 350px; overflow: auto; border-radius: 10px; }
+  .peek:not(.text) { height: calc(var(--wide) * 936 / 672 + 2px); }
+  #draft .peek:not(.text) { height: calc(var(--wide) * 936 / 672 + 56px); }
   .peek:empty { display: grid; place-items: center; border: 1.5px dashed var(--line); }
-  .peek:empty::before { content: "カードにマウスを重ねると、全文を表示します"; width: 13em; text-align: center; color: var(--dim); font-size: 14px; }
+  .peek:empty::before { content: "カードにマウスを重ねると、\A大きく表示します"; white-space: pre; text-align: center; color: var(--dim); font-size: 14px; }
+  #score .peek { position: fixed; z-index: 5; inset: auto 24px 24px auto; width: var(--wide); height: auto; pointer-events: none; }
+  #score .left { inset-inline: 24px auto; }
+  #score .peek:empty { display: none; }
   #deck .curve, #compare .curve { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
-  #deck .curve:has(.card) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 999px) {
   aside { display: contents; }
   .none { display: none; }
   .peek { display: none; }
   .peek.chosen { display: block; position: fixed; z-index: 5; inset: auto 0 0; max-height: 62vh; overflow: auto; padding: 12px 16px 14px; background: var(--panel); border-block-start: 2px solid var(--ink); }
+  #score .peek { max-height: 100vh; }
   #draft:has(.chosen) { padding-block-end: 46vh; }
   .pack button { scroll-margin-block-end: 46vh; }
   .pool ul { grid-template-columns: repeat(auto-fill, minmax(min(150px, calc(50% - 2px)), 1fr)); }
@@ -276,11 +297,12 @@ footer p { max-width: 70em; font-size: 13px; color: var(--dim); }
   .colors legend { grid-column: 1 / -1; margin-block: 0; }
   .colors button { justify-content: center; padding-inline: 4px; }
   .bar { gap: 8px 14px; }
-  .bar h2 { flex-basis: 100%; }
   .bar button { padding-inline: 12px; }
-  .bar button + button { margin-inline-start: -6px; }
-  #undo { margin-inline-start: auto; }
+  .bar > button + button { margin-inline-start: -6px; }
+  .looks { margin-inline-start: auto; }
   button .lines { -webkit-line-clamp: 5; }
+  .curve.image { --one: 116px; }
+  .curve.text { --one: 158px; }
   .tally { grid-template-columns: minmax(0, 1fr) auto; }
   .facts { grid-row: 2; grid-column: 1 / -1; font-size: 13px; }
   .card .top b { font-size: 14px; }

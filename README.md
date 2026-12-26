@@ -51,7 +51,7 @@ cargo run --release --locked -p best-deck --bin pick -- --table 3
 
 ## ドラフトのサイト
 
-ブラウザで、17Lands の実際のパックから42枚を取り、デッキを組んで、推定勝率で採点します。同じパックの17Lands の利用者、先読み、最高デッキと比べ、1手ごとのピックも振り返れます。計算はすべてブラウザの中で行います。
+ブラウザで、17Lands の実際のパックから42枚を取り、デッキを組んで、推定勝率で採点します。同じパックの17Lands の利用者、先読み、最高デッキと比べ、1手ごとのピックも振り返れます。計算はすべてブラウザの中で行い、カードの画像は Scryfall から読み込みます。
 
 ```sh
 # 初回だけ: WebAssembly を作れるようにする
@@ -85,7 +85,7 @@ python3 -m unittest discover -s scripts
 |---|---:|---|
 | `cards.txt` | 341 | カード名。先頭行をID 0とする |
 | `cards.json` | 341 | カードのルール情報。ID順の配列 |
-| `cards_ja.json` | 341 | 日本語のカード名・タイプ・テキスト。ID順の配列 |
+| `cards_ja.json` | 341 | 日本語のカード名・タイプ・テキストと、画像の場所。ID順の配列 |
 | `packs.csv.gz` | 41,021 | draft_id, event_type, picks, packs |
 | `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, player_games, player_win_rate, picks |
 | `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
@@ -95,9 +95,10 @@ python3 -m unittest discover -s scripts
 
 - `cards` と `picks` は空白区切りのカードID。同じカードは枚数分繰り返します。
 - **cards.json**: Scryfall の英語版。`id` と `name` は `cards.txt` と同じで、ほかは [Scryfall の項目名](https://scryfall.com/docs/api/cards)のまま（マナコスト、タイプ、テキスト、色、キーワード、レアリティ、P/T、出せるマナなど）。TRK 311枚と、パックに入るボーナスシート SDS 30枚。複数の版があるカードは番号が最小の版です。
-- **cards_ja.json**: `id`、`name`、`type_line`、`oracle_text` のみ。コストなどは同じ `id` の `cards.json` を参照します。
+- **cards_ja.json**: `id`、`name`、`type_line`、`oracle_text`、`image` のみ。コストなどは同じ `id` の `cards.json` を参照します。
   - 名前とテキストは Scryfall の日本語版。未収録の「All Good Things . . .」は [Gatherer](https://gatherer.wizards.com/TRK/ja-jp/226/all-good-things) の日本語版です。英語版と食い違う Drivnod のコストと自身の名前、Those Old Scientists の章番号は補正しました。
   - タイプ行は Scryfall にないため、`scripts/types_ja.py` の対訳から組み立てています。
+  - `image` は Scryfall にある日本語版の画像（672×936の WebP）の場所。「All Good Things . . .」は英語版の画像です。
   - 基本土地5枚は `oracle_text` が空です。注釈文は英語版にあっても省略されていることがあります。
 - **packs**: 17Lands の利用者が各手番に見たパックとピック。42手そろっていて、8手後に戻ってきたパックが初めのパックからピックを除いたものに含まれるドラフトのみです。`picks` は手番順の42枚、`packs` は手番順の42個のパック（`|` 区切り、各パックはカードIDの昇順）。行は draft_id の順で、行の位置が[ドラフト環境](docs/draft.md)の卓の番号です。
 - **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。`player_games`・`player_win_rate` は17Landsが付けたプレイヤーの試合数と勝率の区分。
@@ -119,4 +120,4 @@ python3 -m unittest discover -s scripts
 
 Data from [17Lands.com](https://www.17lands.com/public_datasets), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 抽出・加工しています。
 
-カード情報は [Scryfall](https://scryfall.com/) から取得しました。カードテキストの著作権は Wizards of the Coast にあります。Scryfall および Wizards of the Coast の公認ではありません。
+カード情報と画像は [Scryfall](https://scryfall.com/) から取得しています。カードのテキストと画像の権利は Wizards of the Coast などの権利者にあります。Scryfall および Wizards of the Coast の公認ではありません。

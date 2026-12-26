@@ -1,4 +1,4 @@
-"""cards.txt の各カードのルール情報を Scryfall から取得し、ID順に cards.json と cards_ja.json へ保存する。"""
+"""cards.txt の各カードのルール情報と画像の場所を Scryfall から取得し、ID順に cards.json と cards_ja.json へ保存する。"""
 from collections import defaultdict
 import json
 from pathlib import Path
@@ -43,7 +43,7 @@ def search(lang):
         for card in page["data"]:
             prints[normalize(card["name"])].append(card)
         url = page.get("next_page")
-        time.sleep(0.2)
+        time.sleep(0.5)  # 検索は1秒に2回まで（https://scryfall.com/docs/api/rate-limits）
     return {name: min(cards, key=number) for name, cards in prints.items()}
 
 
@@ -78,8 +78,10 @@ def main():
             if wrong not in text:
                 raise ValueError(f"補正対象が見つかりません。配布元で修正済みなら FIXES_JA から外してください: {name}")
             text = text.replace(wrong, right)
+        # 画像は日本語版。まだないカードは英語版。
+        scan = card_ja if card_ja.get("image_status") in ("highres_scan", "lowres") else card
         records_ja.append({"id": i, "name": card_ja["printed_name"], "type_line": translate(card["type_line"]),
-                           "oracle_text": text})
+                           "oracle_text": text, "image": scan["image_uris"]["display"]})
     write("cards.json", records)
     write("cards_ja.json", records_ja)
 

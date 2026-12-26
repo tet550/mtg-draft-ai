@@ -3,6 +3,7 @@
 
     python3 scripts/build_web.py            # target/web に出力
     python3 -m http.server -d target/web    # http://localhost:8000 で開く
+    python3 scripts/build_web.py --images --out target/artifact    # カードの画像も入れる
 """
 
 import argparse
@@ -13,7 +14,9 @@ import os
 import shutil
 import subprocess
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 import deck_winrate
 
@@ -56,8 +59,23 @@ def card_rows(cards, japanese):
             "rarity": card["rarity"],
             "set": card["set"],
             "number": card["collector_number"],
+            "image": ja["image"],
         })
     return rows
+
+
+def bundle_images(rows, out):
+    """カードの画像を Scryfall から out に保存し、rows の画像の場所をそこに替える。"""
+    def save(row):
+        path = out / f'{row["id"]}.webp'
+        request = Request(row["image"], headers={"User-Agent": "card-image-fetch/1.0", "Accept": "image/webp"})
+        with urlopen(request, timeout=60) as response:
+            path.write_bytes(response.read())
+        row["image"] = f"{out.name}/{path.name}"
+
+    out.mkdir(exist_ok=True)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(save, rows))
 
 
 def deck_spread(cards, model):
@@ -75,18 +93,24 @@ def main():
     parser = argparse.ArgumentParser(description="ドラフトのサイトを組み立てる")
     parser.add_argument("--out", type=Path, default=ROOT / "target" / "web", help="出力先のフォルダー（既定は target/web）")
     parser.add_argument("--tables", type=int, default=TABLES, help=f"入れる卓の数（既定は{TABLES}）")
+    parser.add_argument("--images", action="store_true",
+                        help="カードの画像も入れる（約23MB）。ほかのサイトの画像を表示できない場所に置くときに使う")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     cards, _, model = deck_winrate.load_model()
     japanese = json.loads((DATA / "cards_ja.json").read_text(encoding="utf8"))
     build_engine(args.tables, args.out / "draft.wasm")
-    rows = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in card_rows(cards, japanese))
-    (args.out / "cards.json").write_text(f"[\n{rows}\n]\n", encoding="utf8")
+    rows = card_rows(cards, japanese)
+    if args.images:
+        bundle_images(rows, args.out / "images")
+    lines = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
+    (args.out / "cards.json").write_text(f"[\n{lines}\n]\n", encoding="utf8")
     (args.out / "decks.json").write_text(json.dumps(deck_spread(cards, model)) + "\n", encoding="utf8")
     for path in sorted((ROOT / "web").iterdir()):
         shutil.copyfile(path, args.out / path.name)
     for path in sorted(args.out.iterdir()):
-        print(f"{path.stat().st_size / 1000:8.1f} KB  {path}")
+        size = sum(file.stat().st_size for file in (path.iterdir() if path.is_dir() else [path]))
+        print(f"{size / 1000:8.1f} KB  {path}")
 
 
 if __name__ == "__main__":
