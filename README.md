@@ -2,6 +2,15 @@
 
 MTG Arena の Star Trek (TRK) ドラフトを、17Lands の公開データを使って研究するプロジェクト。0から再構築中で、以前の Rust の実装は [コミット b43de92](https://github.com/tet550/mtg-draft-ai/tree/b43de9207469cc6872feb6a92ce3d4918709217e) にあります。
 
+## 成果物
+
+| 成果物 | できること | 使い方 | 検証の記録 |
+|---|---|---|---|
+| デッキ評価関数 | デッキのリストから、勝率を推定する | [deck_winrate.md](docs/deck_winrate.md) | [検証](archive/deck_winrate_validation.md) |
+| ドラフト環境 | 17Lands の実際のドラフトで取り方を試し、組めるデッキの推定勝率で比べる | [draft.md](docs/draft.md) | [検証](archive/best_deck_validation.md) |
+| 最高デッキ | 卓ごとの、取れたカードで組める推定勝率の最も高いデッキ（ピックの上限の目安）を探す | [best_deck.md](docs/best_deck.md) | [検証](archive/best_deck_validation.md) |
+| ピック（先読み） | 取ったカードと今のパックから、候補を順位付けする | [pick.md](docs/pick.md) | [方式の比較](archive/pick_methods.md)、[検証](archive/pick_validation.md) |
+
 ## デッキ評価関数
 
 完成したデッキのリストから、そのデッキの勝率を推定します。
