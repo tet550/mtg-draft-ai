@@ -15,16 +15,16 @@ python3 scripts/deck_winrate.py デッキ.txt
 
 ## 最高デッキ
 
-他の7席が実測の取得率どおりにピックする8人ドラフトの卓で、席0が取れるカードから組める、推定勝率が最も高いデッキを探します。ピックの精度の上限の目安です。
+17Lands の実際のドラフトを卓にして、席0（17Lands の利用者）が取れたカードから組める、推定勝率が最も高いデッキを探します。ピックの精度の上限の目安です。
 
 ```sh
 # 卓3の最高デッキと、そのためのピック
-python3 scripts/best_deck.py --seed 3
-# Rust 版（rustup の stable。外部クレート不要）。同じ結果を約50倍の速さで出す
-cargo run --release --locked -p best-deck -- --seed 3
+python3 scripts/best_deck.py --table 3
+# Rust 版（rustup の stable。外部クレート不要）。同じ結果を約40倍の速さで出す
+cargo run --release --locked -p best-deck -- --table 3
 ```
 
-卓の作り方、デッキの条件、ほかのピックとの比べ方、精度、Rust 版は [最高デッキの使い方](docs/best_deck.md) にまとめています。
+卓と取れるカード、デッキの条件、ほかのピックとの比べ方、精度、Rust 版は [最高デッキの使い方](docs/best_deck.md) にまとめています。
 
 ## データ取得
 
@@ -49,7 +49,7 @@ python3 -m unittest discover -s scripts
 | `cards.txt` | 341 | カード名。先頭行をID 0とする |
 | `cards.json` | 341 | カードのルール情報。ID順の配列 |
 | `cards_ja.json` | 341 | 日本語のカード名・タイプ・テキスト。ID順の配列 |
-| `packs.csv.gz` | 123,159 | draft_id, event_type, pack_number, cards |
+| `packs.csv.gz` | 41,021 | draft_id, event_type, picks, packs |
 | `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, player_games, player_win_rate, picks |
 | `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
 | `games.csv.gz` | 221,574 | draft_id, build_index, match_number, game_number, on_play, won, hand, drawn |
@@ -62,7 +62,7 @@ python3 -m unittest discover -s scripts
   - 名前とテキストは Scryfall の日本語版。未収録の「All Good Things . . .」は [Gatherer](https://gatherer.wizards.com/TRK/ja-jp/226/all-good-things) の日本語版です。英語版と食い違う Drivnod のコストと自身の名前、Those Old Scientists の章番号は補正しました。
   - タイプ行は Scryfall にないため、`scripts/types_ja.py` の対訳から組み立てています。
   - 基本土地5枚は `oracle_text` が空です。注釈文は英語版にあっても省略されていることがあります。
-- **packs**: 各ラウンドの初手で、14枚すべてが見えている開封直後のパックのみ。`pack_number` は0〜2。
+- **packs**: 17Lands の利用者が各手番に見たパックとピック。42手そろっていて、8手後に戻ってきたパックが初めのパックからピックを除いたものに含まれるドラフトのみです。`picks` は手番順の42枚、`packs` は手番順の42個のパック（`|` 区切り、各パックはカードIDの昇順）。行は draft_id の順で、行の位置が[最高デッキ](docs/best_deck.md)の卓の番号です。
 - **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。`player_games`・`player_win_rate` は17Landsが付けたプレイヤーの試合数と勝率の区分。
 - **decks**: 使用したメインデッキ（基本土地を含む）。同じドラフトで組み替えると `build_index` が変わります。サイドボードは `picks` とデッキの差分です。色は17Landsの判定で、main が主な色、splash がタッチ色（WUBRG順、空はタッチなし）。
 - **games**: 1行1試合。`on_play` は1が先攻、0が後攻。`won` は1が勝ち。`hand` は初手、`drawn` は通常のドローで見たメインデッキのカードID。`draft_id` と `build_index` で decks に対応します。

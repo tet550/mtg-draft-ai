@@ -1,4 +1,4 @@
-"""最高デッキ: 他の7席が実測の取得率どおりにピックする8人ドラフトで、席0が取れるカードから組める最も推定勝率の高いデッキを探す。
+"""最高デッキ: 17Lands の実際のドラフトの卓で、席0（17Lands の利用者）が取れたカードから組める最も推定勝率の高いデッキを探す。
 
 ピックの精度の上限の目安にする。使い方は docs/best_deck.md を参照。Python 3.11+
 """
@@ -6,16 +6,16 @@ import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import csv
-import functools
 import gzip
+import itertools
 import math
 import random
 import sys
 
 from deck_winrate import COLORS, DATA, LATE, THEMES, evaluate, load_model, main_colors, report, short, traits
-from fetch_trk import PACK_SIZE
+from fetch_trk import PACK_SIZE, PACKS as ROUNDS, SEATS
 
-SEATS, ROUNDS, DECK = 8, 3, 40
+DECK = 40
 FIRST = SEATS  # ラウンドごとに、初めて見るパックの数
 WHEEL = PACK_SIZE - SEATS  # ラウンドの1〜6手目に見るパックは、8手後にもう一度回ってくる
 COMBOS = [*"WUBRG", *(a + b for i, a in enumerate("WUBRG") for b in "WUBRG"[i + 1:])]  # 主な色: 単色5つと2色10組
@@ -33,7 +33,7 @@ THEME_LIMITS = {"アーティファクト・クリーチャー": (4, 15), "ク�
 PENALTY = 100  # 構成の範囲から1枚外れるごとに推定勝率から引く値
 MARGIN = 1.0  # 見積もりがこれより下がる変更は確かめない
 TOP = 3  # 呪文の枚数が変わる変更は、訪問ごとに見積もりの上位この数だけ組にする
-GAP = 0.5  # 山登りの結果が最高からこの範囲の組だけ、さらに探す
+GAP = 1.5  # 山登りの結果が最高からこの範囲の組と、構成の範囲に入らなかった組だけ、さらに探す
 KICKS = 50  # 揺さぶりの回数
 STRENGTHS = (2, 3, 4)  # 揺さぶりで取り方を変える訪問の数
 
@@ -48,92 +48,72 @@ LIMITS = [THEME_LIMITS[name] for name in THEMES]
 NAMED = [unit for _, _, unit in THEMES.values()].index("種類")  # 素材を土地の名前の種類で数えるテーマ
 
 
-def load_rates():
-    """カードIDごとの、ラウンド内の手番ごとの取得率と全体の取得率。空欄は直前の手番の値、1手目が空欄なら全体の値。"""
-    with (DATA / "pick_rates.csv").open(encoding="utf8", newline="") as f:
-        rows = list(csv.DictReader(f))
-    if [int(r["id"]) for r in rows] != list(range(len(CARDS))):
-        raise ValueError("pick_rates.csv が cards.txt の順に並んでいません")
-    rates = []
-    for row in rows:
-        last = float(row["rate"] or 0)
-        by_turn = []
-        for k in range(PACK_SIZE):
-            last = float(row[f"p{k + 1}"] or last)
-            by_turn.append(last)
-        rates.append((by_turn, float(row["rate"] or 0)))
-    return rates
+class Table:
+    """卓: 17Lands のドラフト1回。席0は17Lands の利用者で、手番ごとのピックと見たパック（カードIDの昇順）が実測されている。
+
+    手番は0〜41（ラウンド × 14 + ラウンド内の手番）。
+    """
+
+    def __init__(self, number, draft_id, picks, packs):
+        self.number, self.draft_id, self.picks, self.packs = number, draft_id, picks, packs
 
 
-RATES = load_rates()
-
-
-@functools.cache
-def load_packs():
-    """開封直後のパック（カードIDのタプル）。"""
+def load_tables(start=0, count=None):
+    """packs.csv.gz の start 番目（0から数える）からの卓。卓の番号は行の位置。"""
     with gzip.open(DATA / "packs.csv.gz", "rt", encoding="utf8", newline="") as f:
-        return [tuple(map(int, row["cards"].split())) for row in csv.DictReader(f)]
+        rows = itertools.islice(csv.DictReader(f), start, None if count is None else start + count)
+        for number, row in enumerate(rows, start):
+            packs = [tuple(map(int, pack.split())) for pack in row["packs"].split("|")]
+            yield Table(number, row["draft_id"], tuple(map(int, row["picks"].split())), packs)
 
 
-def open_packs(seed, packs):
-    """卓の24パック: 開封直後のパックから、seed を乱数の種にして復元抽出する。ラウンドごとに席0から順に8個。"""
-    rng = random.Random(seed)
-    return [packs[rng.randrange(len(packs))] for _ in range(SEATS * ROUNDS)]
+def load_table(number):
+    """卓 number。なければ ValueError。"""
+    table = next(load_tables(number, 1), None)
+    if table is None:
+        raise ValueError(f"卓 {number} はありません（packs.csv.gz の行数より小さい番号を指定してください）")
+    return table
 
 
-def top_rate(pack, turn):
-    """他席が取るカードの位置: その手番の取得率が最も高いカード。同じなら全体の取得率が高い方、次にIDが小さい方。"""
-    return max(range(len(pack)), key=lambda i: (RATES[pack[i]][0][turn], RATES[pack[i]][1], -pack[i]))
+def wheel(table, step, card):
+    """席0が手番 step（各ラウンドの1〜6手目）に card を取ったとき、8手後に回ってくるパック。
+
+    実測の8手後のパックから card を1枚除く。17Lands の利用者と同じカードを取ったときは実測のまま。
+    利用者が取ったカードは他席の誰かが代わりに取り、他席のほかのピックは変わらないものとみなす。
+    """
+    rest = list(table.packs[step + SEATS])
+    if card != table.picks[step] and card in rest:
+        rest.remove(card)
+    return rest
 
 
-def draft(opened, choose):
-    """8人ドラフトを進め、席0が取ったカードを手番順に返す。choose(手番, パック) は席0が取るカードの位置。
+def draft(table, choose):
+    """卓で席0が choose(手番, パック) の位置のカードを取ったときの、手番ごとのピック。
 
-    手番は0〜41。1・3ラウンドは席番号が1つ大きい席へ、2ラウンドは小さい席へパックを渡す。
+    各ラウンドの1〜8手目は実測のパック、9〜14手目は8手前に取ったカードによる wheel のパックから取る。
+    パックが空の手番（6手目に、14手目に戻ってくるはずの1枚を取ったときの14手目）のピックは None。
     """
     picks = []
-    for r in range(ROUNDS):
-        hands = [list(opened[r * SEATS + s]) for s in range(SEATS)]
-        for turn in range(PACK_SIZE):
-            for s, pack in enumerate(hands):
-                card = pack.pop(choose(r * PACK_SIZE + turn, pack) if s == 0 else top_rate(pack, turn))
-                if s == 0:
-                    picks.append(card)
-            hands = hands[-1:] + hands[:-1] if r % 2 == 0 else hands[1:] + hands[:1]
+    for step in range(ROUNDS * PACK_SIZE):
+        pack = list(table.packs[step]) if step % PACK_SIZE < FIRST else wheel(table, step - SEATS, picks[step - SEATS])
+        picks.append(pack[choose(step, pack)] if pack else None)
     return picks
-
-
-def wheel(pack, i, turn):
-    """席0がこの手番に pack[i] を取ったとき、8手後に戻ってくるパック。"""
-    rest = list(pack[:i] + pack[i + 1:])
-    for later in range(turn + 1, turn + SEATS):
-        rest.pop(top_rate(rest, later))
-    return rest
 
 
 class Visit:
     """各ラウンドの1〜8手目に席0が初めて見るパックと、取れる（初回, 8手後）の組。"""
 
-    def __init__(self, step, pack):
-        self.step, self.pack = step, tuple(pack)
-        turn = step % PACK_SIZE
+    def __init__(self, table, step):
+        self.step, self.pack = step, table.packs[step]
         self.pairs = set()
-        if turn < WHEEL:
-            for i, a in enumerate(pack):
-                self.pairs.update((a, b) for b in wheel(pack, i, turn))
+        if step % PACK_SIZE < WHEEL:
+            for a in self.pack:
+                self.pairs.update((a, b) for b in wheel(table, step, a))
 
 
-def visits(opened):
-    """席0が初めて見る24パック。他席は過去のピックを覚えていないので、席0の取り方によらず決まる。"""
-    seen = {}
-
-    def choose(step, pack):
-        if step % PACK_SIZE < FIRST:
-            seen[step] = list(pack)
-        return 0
-
-    draft(opened, choose)
-    return [Visit(step, pack) for step, pack in sorted(seen.items())]
+def visits(table):
+    """席0が初めて見る24パック。"""
+    return [Visit(table, r * PACK_SIZE + k) for r in range(ROUNDS) for k in range(FIRST)]
 
 
 class Features(dict):
@@ -451,7 +431,7 @@ def search(options, seed):
         raise ValueError("主な色が1〜2色の40枚のデッキを組めるだけのカードがありません")
     top = max(state.key for state in results.values())
     for key, s in searches.items():
-        if results[key].key < top - GAP:
+        if results[key].key < top - GAP and results[key].off == 0:
             continue
         best = results[key]
         for _ in range(KICKS):
@@ -471,31 +451,35 @@ def search(options, seed):
     return searches[key], results[key]
 
 
-def plan(table, s, state):
+def plan(seen, s, state):
     """訪問ごとに、初回と8手後に取るカード。"""
     out = []
-    for v, (visit, j) in enumerate(zip(table, state.pick)):
+    for v, (visit, j) in enumerate(zip(seen, state.pick)):
         cards = s.options[v][j]
         out.append(cards[::-1] if len(cards) == 2 and cards not in visit.pairs else cards)
     return out
 
 
-def replay(opened, table, plans):
+def replay(table, seen, plans):
     """計画どおりに席0が取ったときの、手番ごとのピックと計画した手番。計画のカードがパックになければ ValueError。
 
-    計画のない手番では、他席と同じく取得率が最も高いカードを取る。
+    計画のない手番では17Lands の利用者と同じカードを取り、パックになければ ID が最も小さいカードを取る。
     """
-    want = {visit.step + k * SEATS: card for visit, cards in zip(table, plans) for k, card in enumerate(cards)}
-    picks = draft(opened, lambda step, pack: pack.index(want[step]) if step in want else top_rate(pack, step % PACK_SIZE))
-    return picks, want
+    want = {visit.step + k * SEATS: card for visit, cards in zip(seen, plans) for k, card in enumerate(cards)}
+
+    def choose(step, pack):
+        if step in want:
+            return pack.index(want[step])
+        return pack.index(table.picks[step]) if table.picks[step] in pack else pack.index(min(pack))
+
+    return draft(table, choose), want
 
 
-def solve(seed):
+def solve(table):
     """卓の最高デッキを探し、計画どおりにピックできることと、deck_winrate の推定勝率と一致することを確かめる。"""
-    opened = open_packs(seed, load_packs())
-    table = visits(opened)
-    s, state = search(choices(table), seed)
-    picks, want = replay(opened, table, plan(table, s, state))
+    seen = visits(table)
+    s, state = search(choices(seen), table.number)
+    picks, want = replay(table, seen, plan(seen, s, state))
     ids = s.mode.ids(state.cards, state.split)
     kinds = {i: TRAITS[i] for i in set(ids)}
     checks = {"計画したカードがデッキと一致しません": sorted(want.values()) == sorted(state.cards),
@@ -504,49 +488,59 @@ def solve(seed):
               "推定勝率が deck_winrate と一致しません": abs(evaluate(ids, CARDS, MODEL)[0] - state.win) < 1e-9}
     for message, ok in checks.items():
         if not ok:
-            raise AssertionError(f"卓 {seed}: {message}")
+            raise AssertionError(f"卓 {table.number}: {message}")
     return s.mode, state, picks, want
 
 
 def pool_deck(picks):
     """取ったカードだけで組める最高デッキ（基本土地を含む40枚のカードID）と推定勝率。条件と探し方は卓の最高デッキと同じ。
 
-    ほかの取り方と最高デッキを比べるのに使う。主な色が1〜2色の40枚のデッキか、構成の範囲に入るデッキを組めなければ ValueError。
+    ほかの取り方と最高デッキを比べるのに使う。None（カードを取れなかった手番）は除く。
+    主な色が1〜2色の40枚のデッキか、構成の範囲に入るデッキを組めなければ ValueError。
     """
-    s, state = search([[(), (c,)] for c in picks], 0)
+    s, state = search([[(), (c,)] for c in picks if c is not None], 0)
     if state.off:
         raise ValueError("取ったカードでは、構成の範囲に入るデッキを組めません")
     return s.mode.ids(state.cards, state.split), state.win
 
 
-def show(seed):
-    mode, state, picks, want = solve(seed)
+def show(table):
+    mode, state, picks, want = solve(table)
     ids = mode.ids(state.cards, state.split)
     basics = Counter(NAMES[c][1] for c in ids if c in BASIC_ID.values())
-    lines = [f"卓 {seed} の最高デッキ: {''.join(COLORS[c] for c in mode.colors)}・土地{mode.lands}枚"
-             f"（基本土地 {'・'.join(f'{name} {n}枚' for name, n in basics.items())}）",
-             report(ids, CARDS, NAMES, MODEL), "", "ピック（* はデッキに入れるカード）"]
-    lines += [f"{step // PACK_SIZE + 1}-{step % PACK_SIZE + 1:<2} {'*' if step in want else ' '} {NAMES[card][1]}"
-              for step, card in enumerate(picks)]
+    lines = [f"卓 {table.number}（ドラフト {table.draft_id}）の最高デッキ: {''.join(COLORS[c] for c in mode.colors)}"
+             f"・土地{mode.lands}枚（基本土地 {'・'.join(f'{name} {n}枚' for name, n in basics.items())}）",
+             report(ids, CARDS, NAMES, MODEL), "",
+             "ピック（* はデッキに入れるカード。括弧は、17Lands の利用者が違うカードを取った手番の、利用者のカード）"]
+    for step, card in enumerate(picks):
+        human = "" if card == table.picks[step] else f"（{NAMES[table.picks[step]][1]}）"
+        name = "（取れるカードなし）" if card is None else NAMES[card][1]
+        lines.append(f"{step // PACK_SIZE + 1}-{step % PACK_SIZE + 1:<2} {'*' if step in want else ' '} {name}{human}")
     return "\n".join(lines)
 
 
-def row(seed):
-    mode, state, _, _ = solve(seed)
+def row(table):
+    mode, state, _, _ = solve(table)
     ids = mode.ids(state.cards, state.split)
-    return seed, mode.colors, mode.lands, f"{state.win:.2f}", " ".join(map(str, sorted(ids)))
+    return table.number, table.draft_id, mode.colors, mode.lands, f"{state.win:.2f}", " ".join(map(str, sorted(ids)))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--seed", type=int, default=0, help="卓の番号（パックの抽出に使う乱数の種）。既定は0")
+    parser.add_argument("--table", type=int, default=0, help="卓の番号（packs.csv.gz の行の位置、0から数える）。既定は0")
     parser.add_argument("--tables", type=int, default=1,
-                        help="卓の数。2以上なら --seed からの各卓の結果を CSV で標準出力に書く")
+                        help="卓の数。2以上なら --table からの各卓の結果を CSV で標準出力に書く")
     args = parser.parse_args()
+    if args.table < 0:
+        parser.error("--table には0以上の整数を渡してください")
     if args.tables == 1:
-        print(show(args.seed))
+        try:
+            table = load_table(args.table)
+        except ValueError as error:
+            sys.exit(str(error))
+        print(show(table))
         sys.exit()
     writer = csv.writer(sys.stdout, lineterminator="\n")
-    writer.writerow(("seed", "colors", "lands", "winrate", "cards"))
+    writer.writerow(("table", "draft_id", "colors", "lands", "winrate", "cards"))
     with ProcessPoolExecutor() as pool:
-        writer.writerows(pool.map(row, range(args.seed, args.seed + args.tables)))
+        writer.writerows(pool.map(row, load_tables(args.table, max(args.tables, 0))))

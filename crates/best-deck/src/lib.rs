@@ -1,9 +1,8 @@
-//! 最高デッキ: 他の7席が実測の取得率どおりにピックする8人ドラフトで、席0が取れるカードから組める最も推定勝率の高いデッキを探す。
+//! 最高デッキ: 17Lands の実際のドラフトの卓で、席0（17Lands の利用者）が取れたカードから組める最も推定勝率の高いデッキを探す。
 //!
 //! scripts/best_deck.py の Rust 版。データ（data/trk）は実行ファイルに埋め込む。同じ卓・同じ取ったカードに対して、
 //! Python 版と同じデッキと推定勝率を出す。使い方は docs/best_deck.md を参照。
 
-mod csv;
 pub mod data;
 pub mod draft;
 mod json;
@@ -11,28 +10,28 @@ pub mod pyrandom;
 pub mod search;
 pub mod winrate;
 
-pub use data::{Card, PACK_SIZE, Pack};
-use draft::{ROUNDS, SEATS, Visit};
+pub use data::{Card, PACK_SIZE, TURNS, Table};
+use draft::{SEATS, Visit};
 use search::{Choice, Search, State};
 
 /// 卓の最高デッキと、その計画どおりのピック。
 pub struct Best {
-    pub seed: i64,
+    pub table: Table,
     pub colors: &'static str,
     pub lands: usize,
     pub win: f64,
     /// 基本土地を含む40枚のカードID。
     pub deck: Vec<Card>,
-    /// 席0が取ったカード（手番順）。計画のない手番では、他席と同じく取得率が最も高いカードを取る。
-    pub picks: Vec<Card>,
+    /// 席0が取ったカード（手番順）。計画のない手番では17Lands の利用者と同じカードを取り、パックになければ
+    /// ID が最も小さいカードを取る。パックが空の手番は None。
+    pub picks: Vec<Option<Card>>,
     /// 手番ごとの、デッキに入れるカードを取る計画か。
     pub planned: Vec<bool>,
 }
 
 /// 訪問ごとに、初回と8手後に取るカード。
-fn plan(table: &[Visit], s: &Search, state: &State) -> Vec<Vec<Card>> {
-    table
-        .iter()
+fn plan(seen: &[Visit], s: &Search, state: &State) -> Vec<Vec<Card>> {
+    seen.iter()
         .zip(&state.pick)
         .enumerate()
         .map(|(v, (visit, &j))| match s.options[v][j].cards() {
@@ -42,25 +41,28 @@ fn plan(table: &[Visit], s: &Search, state: &State) -> Vec<Vec<Card>> {
         .collect()
 }
 
+/// 手番ごとのカード。カードのない手番は None。
+type Steps = Vec<Option<Card>>;
+
 /// 計画どおりに席0が取ったときの、手番ごとのピックと計画したカード。
-fn replay(
-    opened: &[Pack],
-    table: &[Visit],
-    plans: &[Vec<Card>],
-) -> Result<(Vec<Card>, Vec<Option<Card>>), String> {
-    let mut want = vec![None; ROUNDS * PACK_SIZE];
-    for (visit, cards) in table.iter().zip(plans) {
+fn replay(table: &Table, seen: &[Visit], plans: &[Vec<Card>]) -> Result<(Steps, Steps), String> {
+    let mut want = vec![None; TURNS];
+    for (visit, cards) in seen.iter().zip(plans) {
         for (k, &card) in cards.iter().enumerate() {
             want[visit.step + k * SEATS] = Some(card);
         }
     }
     let mut missing = None;
-    let picks = draft::draft(opened, |step, pack| match want[step] {
-        Some(card) => pack.iter().position(|&c| c == card).unwrap_or_else(|| {
+    let position = |pack: &[Card], card: Card| pack.iter().position(|&c| c == card);
+    let picks = draft::draft(table, |step, pack| match want[step] {
+        Some(card) => position(pack, card).unwrap_or_else(|| {
             missing.get_or_insert(step);
             0
         }),
-        None => draft::top_rate(pack, step % PACK_SIZE),
+        None => position(pack, table.picks[step]).unwrap_or_else(|| {
+            let lowest = pack.iter().min().unwrap();
+            position(pack, *lowest).unwrap()
+        }),
     });
     match missing {
         Some(step) => Err(format!("手番 {step} に計画したカードがパックにありません")),
@@ -69,11 +71,10 @@ fn replay(
 }
 
 /// 卓の最高デッキを探し、計画どおりにピックできることと、deck_winrate の推定勝率と一致することを確かめる。
-pub fn solve(seed: i64) -> Result<Best, String> {
-    let opened = draft::open_packs(seed);
-    let table = draft::visits(&opened);
-    let (s, state) = search::search(&search::choices(&table), seed)?;
-    let (picks, want) = replay(&opened, &table, &plan(&table, &s, &state))?;
+pub fn solve(table: Table) -> Result<Best, String> {
+    let seen = draft::visits(&table);
+    let (s, state) = search::search(&search::choices(&seen), table.number as i64)?;
+    let (picks, want) = replay(&table, &seen, &plan(&seen, &s, &state))?;
     let deck = s.mode.ids(&state.cards, state.split);
     let mut planned: Vec<Card> = want.iter().flatten().copied().collect();
     let mut cards = state.cards.clone();
@@ -92,10 +93,10 @@ pub fn solve(seed: i64) -> Result<Best, String> {
         ),
     ];
     if let Some((message, _)) = checks.iter().find(|(_, ok)| !ok) {
-        return Err(format!("卓 {seed}: {message}"));
+        return Err(format!("卓 {}: {message}", table.number));
     }
     Ok(Best {
-        seed,
+        table,
         colors: s.mode.colors,
         lands: s.mode.lands,
         win: state.win,
@@ -125,8 +126,8 @@ pub fn pool_deck(picks: &[Card]) -> Result<(Vec<Card>, f64), String> {
 }
 
 /// 卓の最高デッキの表示（推定勝率の内訳とピック）。
-pub fn show(seed: i64) -> Result<String, String> {
-    let best = solve(seed)?;
+pub fn show(number: usize) -> Result<String, String> {
+    let best = solve(data::table(number)?)?;
     let d = data::data();
     let names: String = best
         .colors
@@ -138,36 +139,46 @@ pub fn show(seed: i64) -> Result<String, String> {
         .filter(|(c, _)| d.basic.contains(c))
         .map(|(c, n)| format!("{} {n}枚", d.cards[c as usize].japanese))
         .collect();
+    let japanese = |card: Card| d.cards[card as usize].japanese.as_str();
     let mut lines = vec![
         format!(
-            "卓 {seed} の最高デッキ: {names}・土地{}枚（基本土地 {}）",
+            "卓 {number}（ドラフト {}）の最高デッキ: {names}・土地{}枚（基本土地 {}）",
+            best.table.draft_id,
             best.lands,
             basics.join("・")
         ),
         winrate::report(&best.deck),
         String::new(),
-        "ピック（* はデッキに入れるカード）".to_string(),
+        "ピック（* はデッキに入れるカード。括弧は、17Lands の利用者が違うカードを取った手番の、利用者のカード）"
+            .to_string(),
     ];
     for (step, &card) in best.picks.iter().enumerate() {
         let mark = if best.planned[step] { '*' } else { ' ' };
+        let human = best.table.picks[step];
+        let name = card.map_or("（取れるカードなし）", japanese);
+        let other = if card == Some(human) {
+            String::new()
+        } else {
+            format!("（{}）", japanese(human))
+        };
         lines.push(format!(
-            "{}-{:<2} {mark} {}",
+            "{}-{:<2} {mark} {name}{other}",
             step / PACK_SIZE + 1,
             step % PACK_SIZE + 1,
-            d.cards[card as usize].japanese
         ));
     }
     Ok(lines.join("\n"))
 }
 
-/// CSV の1行: seed, colors, lands, winrate, cards（デッキのカードIDの昇順）。
-pub fn row(seed: i64) -> Result<String, String> {
-    let best = solve(seed)?;
+/// CSV の1行: table, draft_id, colors, lands, winrate, cards（デッキのカードIDの昇順）。
+pub fn row(number: usize) -> Result<String, String> {
+    let best = solve(data::table(number)?)?;
     let mut deck = best.deck;
     deck.sort_unstable();
     let cards: Vec<String> = deck.iter().map(Card::to_string).collect();
     Ok(format!(
-        "{seed},{},{},{:.2},{}",
+        "{number},{},{},{},{:.2},{}",
+        best.table.draft_id,
         best.colors,
         best.lands,
         best.win,

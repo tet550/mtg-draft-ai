@@ -7,12 +7,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 
-const USAGE: &str = "使い方: best-deck [--seed N] [--tables N]
+const USAGE: &str = "使い方: best-deck [--table N] [--tables N]
 
-最高デッキ: 他の7席が実測の取得率どおりにピックする8人ドラフトで、席0が取れるカードから組める最も推定勝率の高いデッキを探す。
+最高デッキ: 17Lands の実際のドラフトの卓で、席0（17Lands の利用者）が取れたカードから組める最も推定勝率の高いデッキを探す。
 
-  --seed N    卓の番号（パックの抽出に使う乱数の種）。既定は0
-  --tables N  卓の数。2以上なら --seed からの各卓の結果を CSV で標準出力に書く
+  --table N   卓の番号（packs.csv.gz の行の位置、0から数える）。既定は0
+  --tables N  卓の数。2以上なら --table からの各卓の結果を CSV で標準出力に書く
 ";
 
 fn fail(message: &str) -> ! {
@@ -22,7 +22,7 @@ fn fail(message: &str) -> ! {
 }
 
 fn main() {
-    let (mut seed, mut tables) = (0i64, 1i64);
+    let (mut table, mut tables) = (0i64, 1i64);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let (name, inline) = match arg.split_once('=') {
@@ -34,13 +34,13 @@ fn main() {
                 print!("{USAGE}");
                 return;
             }
-            "--seed" | "--tables" => {
+            "--table" | "--tables" => {
                 let value = inline.or_else(|| args.next());
                 let Some(n) = value.and_then(|v| v.trim().parse().ok()) else {
                     fail(&format!("{name} には整数を渡してください"));
                 };
-                if name == "--seed" {
-                    seed = n;
+                if name == "--table" {
+                    table = n;
                 } else {
                     tables = n;
                 }
@@ -48,8 +48,11 @@ fn main() {
             _ => fail(&format!("不明な引数です: {arg}")),
         }
     }
+    let Ok(table) = usize::try_from(table) else {
+        fail("--table には0以上の整数を渡してください");
+    };
     if tables == 1 {
-        match best_deck::show(seed) {
+        match best_deck::show(table) {
             Ok(text) => println!("{text}"),
             Err(error) => {
                 eprintln!("{error}");
@@ -58,14 +61,15 @@ fn main() {
         }
         return;
     }
-    write_tables(seed, tables.max(0) as usize);
+    let end = best_deck::data::tables().min(table.saturating_add(tables.max(0) as usize));
+    write_tables(table, end.saturating_sub(table));
 }
 
-/// 各卓の結果を CSV で書く。卓は CPU の数だけ並列に解き、卓の順に書く。
-fn write_tables(seed: i64, tables: usize) {
+/// 卓 start からの tables 個の結果を CSV で書く。卓は CPU の数だけ並列に解き、卓の順に書く。
+fn write_tables(start: usize, tables: usize) {
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    writeln!(out, "seed,colors,lands,winrate,cards").unwrap();
-    best_deck::data::packs(); // 並列に解く前に読んでおく
+    writeln!(out, "table,draft_id,colors,lands,winrate,cards").unwrap();
+    best_deck::data::data(); // 並列に解く前に読んでおく
     let workers = thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(tables);
@@ -77,7 +81,7 @@ fn write_tables(seed: i64, tables: usize) {
             scope.spawn(move || {
                 loop {
                     let k = next.fetch_add(1, Ordering::Relaxed);
-                    if k >= tables || sender.send((k, best_deck::row(seed + k as i64))).is_err() {
+                    if k >= tables || sender.send((k, best_deck::row(start + k))).is_err() {
                         break;
                     }
                 }

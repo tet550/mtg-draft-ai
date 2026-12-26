@@ -22,9 +22,10 @@ FILES = {
 }
 PACK_SIZE = 14
 PACKS = 3
+SEATS = 8
 BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest"}
 HEADERS = {
-    "packs": ("draft_id", "event_type", "pack_number", "cards"),
+    "packs": ("draft_id", "event_type", "picks", "packs"),
     "drafts": ("draft_id", "event_type", "wins", "losses", "player_games", "player_win_rate", "picks"),
     "decks": ("draft_id", "build_index", "main_colors", "splash_colors", "cards"),
     "games": ("draft_id", "build_index", "match_number", "game_number", "on_play", "won", "hand", "drawn"),
@@ -58,37 +59,57 @@ def join(ids):
     return " ".join(map(str, ids))
 
 
+def check(picks, seen):
+    """手番ごとのピックとパックが、42手そろって互いに矛盾しなければ None、そうでなければ理由。"""
+    turns = range(PACKS * PACK_SIZE)
+    if any(t not in picks or t not in seen for t in turns):
+        return "42手そろっていない"
+    if any(len(seen[t]) != PACK_SIZE - t % PACK_SIZE or picks[t] not in seen[t] for t in turns):
+        return "パックの枚数が手番と合わないか、ピックがパックにない"
+    for t in turns:
+        if t % PACK_SIZE < PACK_SIZE - SEATS:
+            rest = Counter(seen[t])
+            rest[picks[t]] -= 1
+            if Counter(seen[t + SEATS]) - rest:
+                return "8手後のパックが、初めのパックからピックを除いたものに含まれない"
+    return None
+
+
 def parse_draft(lines):
     header = next(csv.reader([next(lines)]))
     pack_at, names = block(header, "pack_card_")
     ids = {name: i for i, name in enumerate(names)}
     fields = [header.index(k) for k in ("draft_id", "event_type", "event_match_wins", "event_match_losses",
                                         "pack_number", "pick_number", "pick")]
-    player_at = [header.index(k) for k in ("user_n_games_bucket", "user_game_win_rate_bucket")]
-    if max(fields) >= pack_at:
+    tail = len(header) - pack_at
+    player_at = [header.index(k) - pack_at for k in ("user_n_games_bucket", "user_game_win_rate_bucket")]
+    if max(fields) >= pack_at or min(player_at) < len(names):
         raise ValueError("列の並びが想定と異なります")
-    packs, drafts, players, stats = [], {}, {}, Counter()
+    drafts, seen, players = {}, {}, {}
     for line in lines:
-        # 約700列の大半は不要なので、カード列は開封直後の行だけ読む。
-        row = next(csv.reader([line[:400]]))
+        # カード名を含む先頭の列だけ CSV として読む。パックの列から後ろはすべて数なので、右からカンマで分ける。
+        head, *rest = line.rstrip("\r\n").rsplit(",", tail)
+        row = next(csv.reader([head]))
+        if len(row) != pack_at or len(rest) != tail:
+            raise ValueError(f"列数が不正です: {line[:100]}")
         draft, event, wins, losses, pack, pick, card = [row[i] for i in fields]
         picks = drafts.setdefault((draft, event, wins, losses), {})
         turn = int(pack) * PACK_SIZE + int(pick)
         if turn in picks or turn >= PACKS * PACK_SIZE:
             raise ValueError(f"手番が重複または範囲外です: {draft} {turn}")
         picks[turn] = ids[card]
-        if pick == "0":
-            row = next(csv.reader([line]))
-            if len(row) != len(header):
-                raise ValueError(f"列数が不正です: {draft} {turn}")
-            players[draft] = [row[i] for i in player_at]
-            cards = [i for i, n in enumerate(row[pack_at:pack_at + len(names)]) if n != "0" for _ in range(int(n))]
-            if len(cards) == PACK_SIZE:
-                packs.append((draft, event, pack, join(cards)))
-            else:
-                stats["14枚見えていない開封を除外"] += 1
+        seen.setdefault(draft, {})[turn] = [i for i, n in enumerate(rest[:len(names)]) if n != "0" for _ in range(int(n))]
+        players[draft] = [rest[i] for i in player_at]
     if len({key[0] for key in drafts}) != len(drafts):
         raise ValueError("同じドラフトの種別または戦績が行によって異なります")
+    stats, packs = Counter(), []
+    for (draft, event, _, _), picks in drafts.items():
+        problem = check(picks, seen[draft])
+        if problem:
+            stats[f"packs から除いたドラフト（{problem}）"] += 1
+            continue
+        turns = range(PACKS * PACK_SIZE)
+        packs.append((draft, event, join(picks[t] for t in turns), "|".join(join(seen[draft][t]) for t in turns)))
     stats["ピック記録が42手に満たないドラフト"] = sum(len(p) != PACKS * PACK_SIZE for p in drafts.values())
     return names, {"packs": packs, "drafts": [(*key, *players[key[0]], join(p[t] for t in sorted(p))) for key, p in drafts.items()]}, stats, {}
 
@@ -165,6 +186,8 @@ def main():
         differ = {i for i in pool.keys() | drafts[draft].keys() if pool[i] != drafts[draft][i]} - basics
         stats["デッキ+サイドボードがピックと一致しないデッキ"] += bool(differ)
 
+    # packs の行の順は最高デッキの卓の番号になる。元CSVは時刻順なので、draft_id の順に並べ替えて時期の偏りをなくす。
+    tables["packs"].sort()
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "cards.txt").write_text("\n".join(names) + "\n", encoding="utf8", newline="\n")
     for table, rows in tables.items():

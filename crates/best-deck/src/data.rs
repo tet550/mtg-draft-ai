@@ -1,6 +1,5 @@
 //! 埋め込んだデータ（data/trk）。最初に使うときに一度だけ読む。
 
-use crate::csv::{column, fields};
 use crate::json::Json;
 use crate::winrate::{self, LATE, THEMES, Traits};
 use std::sync::OnceLock;
@@ -8,15 +7,19 @@ use std::sync::OnceLock;
 /// カードID（cards.json の並び）。
 pub type Card = u16;
 pub const PACK_SIZE: usize = 14;
-pub type Pack = [Card; PACK_SIZE];
+pub const ROUNDS: usize = 3;
+/// 手番の数。手番は0〜41（ラウンド × 14 + ラウンド内の手番）。
+pub const TURNS: usize = ROUNDS * PACK_SIZE;
 pub const DECK: usize = 40;
 
 const CARDS_JSON: &str = include_str!("../../../data/trk/cards.json");
 const CARDS_JA_JSON: &str = include_str!("../../../data/trk/cards_ja.json");
 const MODEL_JSON: &str = include_str!("../../../data/trk/deck_model.json");
-const PICK_RATES_CSV: &str = include_str!("../../../data/trk/pick_rates.csv");
-/// packs.csv.gz をビルドのときに展開したもの（build/main.rs）。パックごとに14枚のカードIDを2バイトずつ並べる。
-const PACKS_BIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/packs.bin"));
+/// packs.csv.gz をビルドのときに展開したもの（build.rs）。卓ごとの固定長のレコードを並べる。
+const TABLES_BIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tables.bin"));
+const ID: usize = 32; // draft_id の文字数
+const SEEN: usize = ROUNDS * PACK_SIZE * (PACK_SIZE + 1) / 2; // 席0が見るカードの枚数（42手のパックの合計）
+const RECORD: usize = ID + 2 * (TURNS + SEEN);
 
 pub struct CardInfo {
     pub name: String,
@@ -65,12 +68,6 @@ impl Model {
     }
 }
 
-/// カードの取得率: ラウンド内の手番ごとの値と全体の値。
-pub struct Rate {
-    pub by_turn: [f64; PACK_SIZE],
-    pub overall: f64,
-}
-
 pub struct Data {
     pub cards: Vec<CardInfo>,
     pub traits: Vec<Traits>,
@@ -79,7 +76,6 @@ pub struct Data {
     /// W, U, B, R, G の基本土地のカードID。
     pub basic: [Card; 5],
     pub model: Model,
-    pub rates: Vec<Rate>,
     /// 40枚のデッキでの winrate::short の表。添字は（色源の数, 引く枚数, 必要な数）。
     short: Vec<f64>,
     short_need: usize,
@@ -137,7 +133,6 @@ impl Data {
         }
         let draws = traits.iter().map(|t| DECK.min(7 + LATE + t.turn)).collect();
         let model = load_model(&cards)?;
-        let rates = load_rates(cards.len())?;
         let short_need = traits
             .iter()
             .flat_map(|t| t.needs.iter().map(|&(_, n)| n))
@@ -149,7 +144,6 @@ impl Data {
             draws,
             basic,
             model,
-            rates,
             short: short_table(short_need),
             short_need,
         })
@@ -247,80 +241,59 @@ fn load_model(cards: &[CardInfo]) -> Result<Model, String> {
     Ok(model)
 }
 
-/// pick_rates.csv: カードIDごとの、ラウンド内の手番ごとの取得率と全体の取得率。空欄は直前の手番の値、1手目が空欄なら全体の値。
-fn load_rates(count: usize) -> Result<Vec<Rate>, String> {
-    let file = "pick_rates.csv";
-    let mut lines = PICK_RATES_CSV.lines().filter(|line| !line.is_empty());
-    let header = fields(lines.next().ok_or(format!("{file} が空です"))?);
-    let id = column(&header, "id", file)?;
-    let rate = column(&header, "rate", file)?;
-    let mut turns = [0; PACK_SIZE];
-    for (k, slot) in turns.iter_mut().enumerate() {
-        *slot = column(&header, &format!("p{}", k + 1), file)?;
-    }
-    let number = |text: &str| {
-        text.parse::<f64>()
-            .map_err(|_| format!("{file} の数を読めません: {text}"))
-    };
-    let mut rates = Vec::new();
-    for line in lines {
-        let row = fields(line);
-        let cell = |k: usize| row.get(k).map_or("", |c| c.as_ref());
-        if cell(id).parse::<usize>().ok() != Some(rates.len()) {
-            return Err(format!("{file} が cards.txt の順に並んでいません"));
-        }
-        let overall = if cell(rate).is_empty() {
-            0.0
-        } else {
-            number(cell(rate))?
-        };
-        let mut last = overall;
-        let mut by_turn = [0.0; PACK_SIZE];
-        for (slot, &k) in by_turn.iter_mut().zip(&turns) {
-            if !cell(k).is_empty() {
-                last = number(cell(k))?;
-            }
-            *slot = last;
-        }
-        rates.push(Rate { by_turn, overall });
-    }
-    if rates.len() != count {
-        return Err(format!("{file} が cards.txt の順に並んでいません"));
-    }
-    Ok(rates)
+/// 卓: 17Lands のドラフト1回。席0は17Lands の利用者で、手番ごとのピックと見たパック（カードIDの昇順）が実測されている。
+pub struct Table {
+    /// 卓の番号（packs.csv.gz の行の位置、0から数える）。
+    pub number: usize,
+    pub draft_id: &'static str,
+    pub picks: Vec<Card>,
+    pub packs: Vec<Vec<Card>>,
 }
 
-/// packs.csv.gz: 開封直後のパック（カードID）。
-fn load_packs() -> Result<Vec<Pack>, String> {
-    let packs: Vec<Pack> = PACKS_BIN
-        .as_chunks::<{ 2 * PACK_SIZE }>()
+/// 卓の数（packs.csv.gz の行数）。
+pub fn tables() -> usize {
+    TABLES_BIN.len() / RECORD
+}
+
+/// 卓 number を読む。
+pub fn table(number: usize) -> Result<Table, String> {
+    let record = TABLES_BIN
+        .get(number * RECORD..(number + 1) * RECORD)
+        .ok_or(format!(
+            "卓 {number} はありません（packs.csv.gz の行数より小さい番号を指定してください）"
+        ))?;
+    let draft_id =
+        std::str::from_utf8(&record[..ID]).map_err(|_| "packs.csv.gz の draft_id が不正です")?;
+    let mut cards = record[ID..]
+        .as_chunks::<2>()
         .0
         .iter()
-        .map(|b| std::array::from_fn(|k| Card::from_le_bytes([b[2 * k], b[2 * k + 1]])))
+        .map(|&b| Card::from_le_bytes(b));
+    let picks: Vec<Card> = cards.by_ref().take(TURNS).collect();
+    let packs: Vec<Vec<Card>> = (0..TURNS)
+        .map(|t| cards.by_ref().take(PACK_SIZE - t % PACK_SIZE).collect())
         .collect();
-    match packs
+    let count = data().cards.len();
+    match picks
         .iter()
-        .flatten()
-        .find(|&&c| c as usize >= data().cards.len())
+        .chain(packs.iter().flatten())
+        .find(|&&c| c as usize >= count)
     {
         Some(c) => Err(format!("packs.csv.gz に不明なカードID {c} があります")),
-        None => Ok(packs),
+        None => Ok(Table {
+            number,
+            draft_id,
+            picks,
+            packs,
+        }),
     }
 }
 
 static DATA: OnceLock<Data> = OnceLock::new();
-static PACKS: OnceLock<Vec<Pack>> = OnceLock::new();
 
-/// カード、点数、取得率。埋め込んだデータが壊れていれば panic する。
+/// カード、点数。埋め込んだデータが壊れていれば panic する。
 pub fn data() -> &'static Data {
     DATA.get_or_init(|| {
         Data::load().unwrap_or_else(|e| panic!("data/trk のデータを読めません: {e}"))
-    })
-}
-
-/// 開封直後のパック（packs.csv.gz）。最初に呼んだときに展開する。
-pub fn packs() -> &'static [Pack] {
-    PACKS.get_or_init(|| {
-        load_packs().unwrap_or_else(|e| panic!("data/trk のデータを読めません: {e}"))
     })
 }

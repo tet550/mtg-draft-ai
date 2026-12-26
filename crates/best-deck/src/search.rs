@@ -34,7 +34,7 @@ const THEME_LIMITS: [(f64, f64); 5] = [
 const PENALTY: f64 = 100.0; // 構成の範囲から1枚外れるごとに推定勝率から引く値
 const MARGIN: f64 = 1.0; // 見積もりがこれより下がる変更は確かめない
 const TOP: usize = 3; // 呪文の枚数が変わる変更は、訪問ごとに見積もりの上位この数だけ組にする
-const GAP: f64 = 0.5; // 山登りの結果が最高からこの範囲の組だけ、さらに探す
+const GAP: f64 = 1.5; // 山登りの結果が最高からこの範囲の組と、構成の範囲に入らなかった組だけ、さらに探す
 const KICKS: usize = 50; // 揺さぶりの回数
 const STRENGTHS: [usize; 3] = [2, 3, 4]; // 揺さぶりで取り方を変える訪問の数
 const NONE: u32 = u32::MAX;
@@ -1274,7 +1274,7 @@ pub fn search(options: &[Vec<Choice>], seed: i64) -> Result<(Search, State), Str
         .map(|(_, state)| state.key)
         .fold(f64::NEG_INFINITY, max);
     for (s, best) in &mut found {
-        if best.key < top - GAP {
+        if best.key < top - GAP && best.off == 0.0 {
             continue;
         }
         for _ in 0..KICKS {
