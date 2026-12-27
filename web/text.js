@@ -4,8 +4,12 @@ const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 export const TEXT = {
   ja: {
-    title: 'TRKドラフト採点',
+    title: 'ドラフト模試',
     other: 'English', // もう一方の言語
+    about: '実際のパックでドラフトして、デッキを採点',
+    enter: 'ドラフトを始める',
+    resume: '続きから',
+    last: '前回の結果',
     loading: '読み込み中',
     failed: why => `読み込めませんでした。ページを開き直してください。（${why}）`,
     data: 'データ',
@@ -71,7 +75,7 @@ export const TEXT = {
     comma: '、',
     share: 'シェア',
     post: name => (name === 'LINE' ? 'LINEで送る' : `${name} に投稿`), // LINE は、LINE のデザインガイドの言葉
-    message: (table, win) => `TRKドラフト採点 ${table} 推定勝率${win}%`,
+    message: (title, table, win) => `${title} ${table} 推定勝率${win}%`,
     link: 'リンクをコピー',
     linked: 'リンクをコピーしました',
     here: 'この卓でドラフト', // これと次は、シェアされた結果を見ているとき
@@ -96,8 +100,12 @@ export const TEXT = {
   },
 
   en: {
-    title: 'TRK Draft Grader',
+    title: 'Draft Exam',
     other: '日本語',
+    about: 'Draft real packs and get your deck graded',
+    enter: 'Start drafting',
+    resume: 'Resume',
+    last: 'Last result',
     loading: 'Loading',
     failed: why => `Couldn’t load. Please reopen the page. (${why})`,
     data: 'Data',
@@ -162,7 +170,7 @@ export const TEXT = {
     comma: ', ',
     share: 'Share',
     post: name => (name === 'LINE' ? 'Share with LINE' : `Post on ${name}`),
-    message: (table, win) => `TRK Draft Grader ${table}: estimated win rate ${win}%`,
+    message: (title, table, win) => `${title} ${table}: estimated win rate ${win}%`,
     link: 'Copy link',
     linked: 'Link copied',
     here: 'Try this draft',

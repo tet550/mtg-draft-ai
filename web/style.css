@@ -24,7 +24,7 @@ body {
 h1, h2, h3, p { margin: 0; }
 h2 { font-size: 19px; line-height: 1.35; }
 h3 { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); }
-section:focus { outline: 0; }
+:is(main, section):focus { outline: 0; }
 .card b, .strip b, .parts b { word-break: auto-phrase; text-wrap: balance; }
 .strip b { overflow-wrap: anywhere; }
 a { color: inherit; }
@@ -43,6 +43,38 @@ nav [aria-current=step] { opacity: 1; }
 :focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 summary { cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
+
+/* 表紙。html のクラスが cover の間だけ出る。山は、実際のデッキの推定勝率（43〜70%）の分布をなめらかにした形で、印は62.5%（狭い画面では60.5%）の位置。
+   下の出典の欄まで、ひと続きの絵にする */
+html:not(.cover) #cover, .cover :is(header, main) { display: none; }
+.cover { --field: light-dark(#bf0f2b, #930d23); --mid: light-dark(#9f0b23, #760a1c); --deep: light-dark(#7a0718, #500511); --mark: #ffc93c; }
+.cover body { display: grid; grid-template-rows: 1fr auto; min-height: 100svh; background: var(--field); color: #fff; }
+.cover footer { background: var(--deep); border: 0; color: #ffdce1; }
+.cover footer .wide { max-width: none; }
+.cover :focus-visible { outline-color: var(--mark); }
+#cover { position: relative; isolation: isolate; container-type: inline-size; padding: 14px clamp(16px, 3vw, 40px) 30px; }
+#cover > span { font-size: 20px; line-height: 44px; }
+#cover [lang] { position: absolute; inset: 14px clamp(8px, 3vw - 8px, 32px) auto auto; padding-inline: 8px; background: none; border-color: #0000; color: #ffdce1; font-weight: 400; }
+/* 名前は、左右の余白いっぱいに広げる。--em は文字の並びの幅、--lead は最初の文字の左の空き */
+#cover h1 { --em: 5.85; --lead: .156em; width: max-content; margin: 1svh 0 0 calc(-1 * var(--lead)); font: 900 min(calc(100cqw / var(--em)), 30svh)/1.1 "M PLUS 1", "IBM Plex Sans JP", sans-serif; }
+html:lang(en) #cover h1 { --em: 5.55; --lead: .047em; }
+#cover p { margin-block-start: 1.6svh; font-size: clamp(16px, min(1.75cqw, 2.8svh), 32px); }
+#enter, #last { min-height: 62px; margin: 3svh 8px 0 0; padding-inline: 1.9em; border-color: #fff; border-radius: 12px; font-size: clamp(20px, 2.3svh, 26px); }
+#enter { background: #fff; color: var(--print); }
+#last { background: none; }
+#cover button:empty { visibility: hidden; } /* 文字が入るまで */
+#hill { --x: 72.22%; --y: 35.2%; position: absolute; z-index: -1; inset: auto 0 0; height: 46svh; }
+#hill::before {
+  content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--deep) var(--x), var(--mid) 0); transform-origin: bottom; animation: rise .9s cubic-bezier(.2, .8, .2, 1);
+  mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'><path d='M0 1L0 .974C.009 .97 .037 .959 .056 .947C.074 .934 .093 .922 .111 .9C.13 .878 .148 .853 .167 .816C.185 .779 .204 .727 .222 .677C.241 .627 .259 .575 .278 .514C.296 .452 .315 .372 .333 .311C.352 .249 .37 .193 .389 .145C.407 .096 .426 .043 .444 .021C.463 0 .481 0 .5 .007C.519 .02 .537 .055 .556 .1C.574 .145 .593 .217 .611 .277C.63 .336 .648 .396 .667 .458C.685 .519 .704 .593 .722 .648C.741 .704 .759 .75 .778 .79C.796 .829 .815 .859 .833 .883C.852 .908 .87 .922 .889 .937C.907 .951 .926 .962 .944 .97C.963 .978 .991 .983 1 .986V1z'/></svg>") 0 0 / 100% 100%;
+}
+#hill b { position: absolute; left: var(--x); inset-block: calc(100% - var(--y) - 1.3em) 0; margin-inline-start: -.04em; padding-inline-start: .24em; border-inline-start: .08em solid var(--mark); font-size: min(8.4cqw, 9.6svh); font-weight: 400; line-height: 1; animation: land .5s .5s both; }
+#hill b::before { content: ""; position: absolute; left: -.04em; top: 1.3em; width: .48em; height: .48em; border: .08em solid var(--field); border-radius: 50%; background: var(--mark); translate: -50% -50%; }
+@keyframes rise { from { transform: scaleY(0); } }
+@keyframes land { from { opacity: 0; translate: 0 -.4em; } }
+/* 表紙から移るときは、赤い地から船体の色へ、画面をふわりと出す */
+.opened body { transition: background-color .35s; }
+.opened :is(header, main, footer) { animation: peek .35s; }
 
 /* 船体: 外板の継ぎ目、登録番号と一列の船窓、赤い帯 */
 header {
@@ -283,6 +315,12 @@ footer { padding-block: 20px 28px; font-size: 12px; color: var(--dim); border-bl
   nav button, #tools button { padding-inline: 10px; }
 }
 @media (max-width: 700px) {
+  #cover { padding-block-end: 29svh; }
+  #cover p { font-size: clamp(14px, 4.5cqw, 18px); }
+  #enter, #last { width: 100%; }
+  #last { margin-block-start: 10px; }
+  #hill { --x: 64.81%; --y: 60.4%; height: 32svh; }
+  #hill b { font-size: 9.8cqw; }
   header .wide { justify-content: space-between; gap: 8px; padding-block: 8px 10px; }
   h1 { font-size: 12px; }
   #tables summary { gap: 0 8px; }
@@ -315,7 +353,7 @@ footer { padding-block: 20px 28px; font-size: 12px; color: var(--dim); border-bl
   .parts p { grid-template-columns: minmax(0, 1fr) 6em 3.6em; }
   .rounds { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }
 @media (max-width: 343px) {
   #share svg { display: none; } /* 「自分のドラフトに戻る」と並んでも1段に収める */
 }

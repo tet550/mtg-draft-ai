@@ -2,7 +2,7 @@
 
 MTG Arena の Star Trek (TRK) ドラフトを、17Lands の公開データを使って研究するプロジェクト。0から再構築中で、以前の Rust の実装は [コミット b43de92](https://github.com/tet550/mtg-draft-ai/tree/b43de9207469cc6872feb6a92ce3d4918709217e) にあります。
 
-自分でドラフトして採点できるサイト: https://tet550.github.io/mtg-draft-ai/
+自分でドラフトして採点できるサイト「ドラフト模試」: https://tet550.github.io/mtg-draft-ai/
 
 ## 成果物
 

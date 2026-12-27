@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TRKドラフト採点</title>
+<title>ドラフト模試 | TRK</title>
 <meta name="description" property="og:description" content="マジック：ザ・ギャザリングのスター・トレック（TRK）を1人でドラフトし、組んだデッキを推定勝率で採点する、非公式のファンページ。17Lands の実際のパックから42枚を取り、理論最善デッキや17Lands の利用者のデッキと比べられます。Unofficial fan page: draft Magic: The Gathering | Star Trek (TRK) solo with real 17Lands packs and grade your deck.">
-<meta property="og:title" content="TRKドラフト採点 | TRK Draft Grader">
+<meta property="og:title" content="ドラフト模試 | Draft Exam (TRK)">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
+<script>if (!/^#t\d/.test(location.hash)) document.documentElement.className = 'cover'; // 卓や結果のリンクなら、表紙を出さない</script>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,6 +16,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;600;700&amp;family=Michroma&amp;display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;text=%2B%E2%88%92%C2%B1%C3%97&amp;display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;display=swap" id="latin" media="not all">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1:wght@900&amp;text=%E3%83%89%E3%83%A9%E3%83%95%E3%83%88%E6%A8%A1%E8%A9%A6Draft%20Exam&amp;display=block">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -28,6 +30,16 @@
   <symbol id="m-T" viewBox="0 0 20 20"><circle cx="10" cy="10" r="10" fill="#d0cdc6"/><path d="M5.2 15.2c-2-4.6.6-9.6 5.6-9.7V3l4.7 3.9-4.7 3.9V8.4c-2.9.1-4.3 3-2.9 6z"/></symbol>
   <symbol id="star" viewBox="0 0 10 10"><path d="M5 0l1.3 3.7L10 5 6.3 6.3 5 10 3.7 6.3 0 5l3.7-1.3z"/></symbol>
 </svg>
+
+<div id="cover">
+  <span class="numerals">TRK</span>
+  <button lang="en">Language</button>
+  <h1 data-text="title"></h1>
+  <p data-text="about"></p>
+  <button id="enter"></button>
+  <button id="last" data-text="last"></button>
+  <div id="hill" class="numerals" aria-hidden="true"><b>?%</b></div>
+</div>
 
 <header>
   <div class="wide" inert>
@@ -50,7 +62,7 @@
   </div>
 </header>
 
-<main class="wide">
+<main class="wide" tabindex="-1">
   <p id="loading" role="status"><span data-text="loading"></span> <span id="bytes"></span></p>
   <section id="draft" data-label="draft" tabindex="-1" hidden></section>
   <section id="deck" data-label="deck" tabindex="-1" hidden></section>
@@ -64,6 +76,6 @@
     <p lang="en"><span data-text="title"></span> is unofficial Fan Content permitted under the <a href="https://company.wizards.com/en/legal/fancontentpolicy">Fan Content Policy</a>. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
   </div>
 </footer>
-<script type="module" src="app.js" onerror="document.querySelector('#loading').textContent = '読み込めませんでした。ページを開き直してください。 Couldn’t load. Please reopen the page.'"></script>
+<script type="module" src="app.js" onerror="document.documentElement.className = ''; document.querySelector('#loading').textContent = '読み込めませんでした。ページを開き直してください。 Couldn’t load. Please reopen the page.'"></script>
 </body>
 </html>

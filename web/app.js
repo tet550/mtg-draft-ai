@@ -178,11 +178,8 @@ const pack = () => engine('pack', state.table, state.picks).map(id => cards[id])
 /** 自分のドラフト。設定は、いつも今のもの */
 const ownDraft = () => (aside ? { ...aside, ...settings(state) } : state);
 
-/** 自分のドラフトが途中か。採点まで済めば、消えても困らない */
-function unfinished() {
-  const { picks = [], view } = ownDraft();
-  return picks.length > 0 && !(picks.length === TURNS && view === 'score');
-}
+/** ドラフトが途中か。採点まで済めば、消えても困らない */
+const unfinished = ({ picks = [], view } = ownDraft()) => picks.length > 0 && !(picks.length === TURNS && view === 'score');
 
 function save() {
   try { localStorage.setItem(SAVE, JSON.stringify(ownDraft())); } catch { /* 保存できない環境でも、そのまま使える */ }
@@ -212,7 +209,7 @@ function restored(saved) {
     }
     const done = picks.length === TURNS;
     const ok = Array.isArray(main) && main.every(i => cards[picks[i]]) && (!lands || lands.length === 5);
-    return { table, picks, view: done && ok && ['deck', 'score'].includes(view) ? view : 'draft', main: ok ? main : [], lands: ok ? lands : null, ...settings(saved) };
+    return { table, picks, view: done && ok && ['deck', 'score'].includes(view) ? view : 'draft', main: ok ? main : [], lands: ok ? lands : null };
   } catch {
     return null;
   }
@@ -514,7 +511,7 @@ function renderScore() {
   for (let turn = 0; turn < TURNS; turn++) if (state.picks[turn] >= 0) outlook(turn, 3);
   // シェアされた結果では、自分のドラフトが途中か同じ卓なら、そこに戻る。ほかは、同じ卓を始める
   const next = !aside ? 'random' : unfinished() || aside.table === state.table ? 'back' : 'here';
-  const text = encodeURIComponent(t.message($('#registry').textContent, report.mine.win.toFixed(1))), url = encodeURIComponent(link());
+  const text = encodeURIComponent(t.message(t.title, $('#registry').textContent, report.mine.win.toFixed(1))), url = encodeURIComponent(link());
   tools(`
     <button ${aside ? 'class="main"' : ''} id="next" data-next="${next}">${t[next]}</button>
     <details id="share">
@@ -647,7 +644,8 @@ function speak(lang) {
   t = TEXT[lang];
   cards = data.map(card => ({ ...card, ...card[lang] }));
   document.documentElement.lang = lang;
-  document.title = t.title;
+  document.title = `${t.title} | TRK`;
+  $('#cover [lang]').title = t.other;
   $('#latin').media = lang === 'en' ? 'all' : 'not all';
   for (const node of document.querySelectorAll('[data-text]')) node.textContent = t[node.dataset.text];
   for (const node of document.querySelectorAll('[data-label]')) node.setAttribute('aria-label', t[node.dataset.label]);
@@ -774,11 +772,38 @@ async function read(url, progress) {
   return new Blob(parts).arrayBuffer();
 }
 
+/** 表紙。始めるボタンが押されるまで待ち、保存したドラフトの続きを開くなら true、新しく始めるなら false を返す。
+    読み込みはその間も進み、押したときに終わっていなければ、続きはドラフトの画面で待つ。言語のボタンは、設定 kept を替える */
+function cover(saved, kept) {
+  const root = document.documentElement, enter = $('#enter'), going = unfinished(saved ?? {});
+  enter.dataset.text = going ? 'resume' : 'enter';
+  $('#last').hidden = going || !saved?.picks?.length;
+  $('#cover [lang]').onclick = () => {
+    kept.lang = kept.lang === 'ja' ? 'en' : 'ja';
+    speak(kept.lang);
+  };
+  return new Promise(leave => {
+    const open = resume => {
+      if (root.className === 'cover') {
+        root.className = 'opened';
+        scrollTo(0, 0);
+        $('main').focus({ preventScroll: true });
+      }
+      leave(resume);
+    };
+    enter.onclick = () => open(going);
+    $('#last').onclick = () => open(true);
+    if (root.className === 'cover') addEventListener('hashchange', () => open(true), { once: true });
+    else leave(true);
+  });
+}
+
 async function boot() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(SAVE)); } catch { /* 保存がなければ新しく始める */ }
   // 初めて開いたら、日本語を使うブラウザなら日本語、ほかは英語
   const kept = settings(saved ?? { lang: navigator.languages.some(l => /^ja\b/.test(l)) ? 'ja' : 'en' });
+  const opened = cover(saved, kept);
   speak(kept.lang);
   try {
     const json = async url => JSON.parse(await new Response(await read(url, () => {})).text());
@@ -801,7 +826,7 @@ async function boot() {
   $('#loading').hidden = true;
   $('header .wide').inert = false;
   $('#number').max = tables - 1;
-  follow(saved && restored(saved) || kept);
+  follow({ ...(await opened && restored(saved)), ...kept });
   document.addEventListener('click', click);
   document.addEventListener('pointerover', hover);
   document.addEventListener('error', ({ target }) => { if (target.matches?.('.card img')) target.remove(); }, true);
