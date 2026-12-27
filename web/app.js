@@ -9,7 +9,7 @@ const RARITIES = ['mythic', 'rare', 'uncommon', 'common'];
 const FIGURES = [
   ['ai', 'AI予想', '取ったあとに仕上がるデッキの推定勝率。全試合の平均との差'],
   ['win', '勝率', '17Lands で、カードを引いた試合の勝率。全試合の平均との差'],
-  ['rate', 'ピック率', '17Lands の利用者が、この手番で取った割合'],
+  ['rate', 'ピック率', '17Lands の利用者が、このパックから取る割合。合計は100%'],
 ];
 /** カードに付ける印。名前、見出し、説明、表の中での見出し。理論最善デッキは docs/best_deck.md の最高デッキのこと */
 const TAGS = [
@@ -124,10 +124,18 @@ const image = card => `<img src="${esc(card.image)}" alt="">`;
 const tile = (card, i, over = '') => `<button class="scan" data-i="${i}" ${frame(card)}><span class="card">${face(card, true)}${image(card)}${over}</span></button>`;
 const tag = (card, i) => `<button class="strip" data-i="${i}" ${frame(card)}>${strip(card)}</button>`;
 
-/** 手番 turn のパックのカードの値。rows は候補ごとの見込みで、計算中なら undefined。値のないものは null */
-const figures = (card, turn, rows) => {
+/** 手番 turn のパックのカードごとの、17Lands の利用者が取る割合（%）。オッズの比で分け、端数の大きいものから切り上げて、合計を100にする */
+function shares(turn) {
+  const pack = engine('pack', state.table, state.picks.slice(0, turn)), odds = pack.map(id => cards[id].odds[turn % PACK]);
+  const total = sum(odds), exact = odds.map(x => 100 * x / total), whole = exact.map(Math.floor);
+  const order = [...pack.keys()].sort((a, b) => exact[b] - whole[b] - (exact[a] - whole[a]));
+  for (const i of order.slice(0, 100 - sum(whole))) whole[i]++;
+  return new Map(pack.map((id, i) => [id, whole[i]]));
+}
+/** パックのカードの値。rows は候補ごとの見込みで、計算中なら undefined、share は shares の答え。値のないものは null */
+const figures = (card, rows, share) => {
   const row = rows?.find(([id]) => id === card.id);
-  return { ai: rows && (row ? row[1] - overall : null), win: card.win, rate: card.rates[turn % PACK] };
+  return { ai: rows && (row ? row[1] - overall : null), win: card.win, rate: share.get(card.id) };
 };
 /** 値の書き方。計算中は「…」、値がなければ「—」。ピック率のほかは平均との差なので、符号を付ける */
 const written = (name, value) => (value === undefined ? '…' : value === null ? '—' : name === 'rate' ? `${value}<small>%</small>` : signed(value));
@@ -375,7 +383,8 @@ function preload() {
 /** パックの札に、選んでいる印と情報を付ける。値は、パックの中で最も高いものを目立たせる */
 function paintMarks() {
   if (!shown.length) return;
-  const turn = state.picks.length, rows = state.info ? outlook(turn, 0) : undefined, values = shown.map(card => figures(card, turn, rows));
+  const turn = state.picks.length, rows = state.info ? outlook(turn, 0) : undefined, share = shares(turn);
+  const values = shown.map(card => figures(card, rows, share));
   const high = Object.fromEntries(FIGURES.map(([name]) => [name, Math.max(...values.map(v => v[name] ?? -Infinity))]));
   for (const button of document.querySelectorAll('.pack button')) {
     const i = +button.dataset.i, card = shown[i];
@@ -521,11 +530,11 @@ function paintReview() {
   $('#review').innerHTML = `${title}<div class="rounds">${[0, 1, 2].map(round).join('')}</div>`;
 }
 
-/** 手番のパックの、候補ごとの情報。見込みのよい順 */
+/** 手番のパックの、カードごとの情報。見込みのよい順で、見込みを比べないカード（基本土地）は最後 */
 function candidates(turn) {
-  const rows = outlook(turn, 0);
-  return `<table><tr><th></th>${FIGURES.map(([, label]) => `<th>${label}</th>`).join('')}</tr>${rows.map(([id]) => {
-    const card = cards[id], values = figures(card, turn, rows);
+  const rows = outlook(turn, 0), share = shares(turn), ids = new Set([...rows.map(([id]) => id), ...share.keys()]);
+  return `<table><tr><th></th>${FIGURES.map(([, label]) => `<th>${label}</th>`).join('')}</tr>${[...ids].map(id => {
+    const card = cards[id], values = figures(card, rows, share);
     return `<tr class="${id === state.picks[turn] ? 'mine' : ''}" data-card="${id}"><td>${esc(card.name)}${tags(card, turn).map(([name, , , short]) => ` <em class="${name}">${short}</em>`).join('')}</td>${FIGURES.map(([name]) => `<td>${written(name, values[name])}</td>`).join('')}</tr>`;
   }).join('')}</table>`;
 }

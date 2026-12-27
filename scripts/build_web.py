@@ -58,17 +58,29 @@ def winrates(cards):
     return [round(100 * (won[k] / drawn[k] - average), 1) if ok else None for k, ok in zip(keys, known)]
 
 
-def pick_rates():
-    """パックにあったカードを17Lands の利用者が取った割合（%）を、パックの中の手番ごとに。並びはカードID。数の足りない手番は None。"""
+def pick_odds():
+    """パックにあったカードを17Lands の利用者が取った割合のオッズ（取った割合÷取らなかった割合）を、パックの中の手番ごとに。並びはカードID。
+
+    画面のピック率は、パックの中をこの比に分けたもの。数の足りない手番は、その前の手番の値を使う。
+    """
+    result = []
     with (DATA / "pick_rates.csv").open(encoding="utf8", newline="") as f:
-        rows = [[row[key] for key in row if key[0] == "p"] for row in csv.DictReader(f)]
-    return [[round(100 * float(rate)) if rate else None for rate in row] for row in rows]
+        for row in csv.DictReader(f):
+            odds = []
+            for rate in [row[key] for key in row if key[0] == "p"]:
+                if rate:
+                    p = min(float(rate), 0.9999)  # 最後の手番は必ず取るので、割合が1になる
+                    odds.append(round(p / (1 - p), 4))
+                else:
+                    odds.append(odds[-1])
+            result.append(odds)
+    return result
 
 
 def card_rows(cards, japanese):
     """画面に出すカードの項目。並びはカードID。"""
     rows = []
-    for card, ja, win, rates in zip(cards, japanese, winrates(cards), pick_rates(), strict=True):
+    for card, ja, win, odds in zip(cards, japanese, winrates(cards), pick_odds(), strict=True):
         kind = card["type_line"]
         land = "Land" in kind
         colors = card.get("produced_mana", []) if land else card["colors"]
@@ -88,7 +100,7 @@ def card_rows(cards, japanese):
             "number": card["collector_number"],
             "image": ja["image"],
             "win": win,
-            "rates": rates,
+            "odds": odds,
         })
     return rows
 
