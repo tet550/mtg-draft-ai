@@ -7,7 +7,7 @@ const COLORS = [['W', '白', '平地'], ['U', '青', '島'], ['B', '黒', '沼']
 const RARITIES = ['mythic', 'rare', 'uncommon', 'common'];
 /** カードに重ねる値。名前、見出し、説明。AI予想は docs/pick.md の先読みのこと */
 const FIGURES = [
-  ['ai', 'AI予想', '取ったあとに仕上がるデッキの推定勝率'],
+  ['ai', 'AI予想', '取ったあとに仕上がるデッキの推定勝率。全試合の平均との差'],
   ['win', '勝率', '17Lands で、カードを引いた試合の勝率。全試合の平均との差'],
   ['rate', 'ピック率', '17Lands の利用者が、この手番で取った割合'],
 ];
@@ -24,6 +24,7 @@ const signed = x => (x > -0.05 && x < 0.05 ? '±0.0' : `${x > 0 ? '+' : '−'}${
 const sum = values => values.reduce((a, b) => a + b, 0);
 
 let engine, worker, cards, decks, tables, basics;
+let overall; // 全試合の平均勝率（%）
 /** 卓、手番順のピック（取れるカードがない手番は -1）、画面。main はデッキに入れるピックの位置、lands は基本土地の枚数（自動なら null）、
     info はカードに値と印を重ねるか、pictures はデッキの画面のカードを画像にするか */
 let state;
@@ -124,12 +125,12 @@ const tile = (card, i, over = '') => `<button class="scan" data-i="${i}" ${frame
 const tag = (card, i) => `<button class="strip" data-i="${i}" ${frame(card)}>${strip(card)}</button>`;
 
 /** 手番 turn のパックのカードの値。rows は候補ごとの見込みで、計算中なら undefined。値のないものは null */
-const figures = (card, turn, rows) => ({
-  ai: rows && (rows.find(([id]) => id === card.id)?.[1] ?? null), win: card.win, rate: card.rates[turn % PACK],
-});
-/** 値の書き方。計算中は「…」、値がなければ「—」。勝率は差なので、符号を付ける */
-const written = (name, value) => (value === undefined ? '…' : value === null ? '—' : name === 'win' ? signed(value)
-  : `${name === 'ai' ? value.toFixed(1) : value}<small>%</small>`);
+const figures = (card, turn, rows) => {
+  const row = rows?.find(([id]) => id === card.id);
+  return { ai: rows && (row ? row[1] - overall : null), win: card.win, rate: card.rates[turn % PACK] };
+};
+/** 値の書き方。計算中は「…」、値がなければ「—」。ピック率のほかは平均との差なので、符号を付ける */
+const written = (name, value) => (value === undefined ? '…' : value === null ? '—' : name === 'rate' ? `${value}<small>%</small>` : signed(value));
 
 /** 手番 turn のパックのカードに付く印 */
 function tags(card, turn) {
@@ -163,8 +164,9 @@ function columns(list, show, look = '', lands = null) {
   }).join('')}</div>`;
 }
 
+/** 基本土地の増減。「＋」に合わせて、「－」も全角にする */
 const steppers = lands => `<div class="lands">${COLORS.map(([c, , land], k) => `<div class="stepper" style="--a:var(--${c})">
-  <button data-land="${k}" data-step="-1" aria-label="${land}を1枚減らす" ${lands[k] ? '' : 'disabled'}>−</button><span>${land} <b>${lands[k]}</b></span><button data-land="${k}" data-step="1" aria-label="${land}を1枚増やす">＋</button></div>`).join('')}
+  <button data-land="${k}" data-step="-1" aria-label="${land}を1枚減らす" ${lands[k] ? '' : 'disabled'}>－</button><span>${land} <b>${lands[k]}</b></span><button data-land="${k}" data-step="1" aria-label="${land}を1枚増やす">＋</button></div>`).join('')}
   ${state.lands ? '<button id="landsAuto">自動</button>' : ''}</div>`;
 
 /* ---- 状態 ---- */
@@ -484,7 +486,7 @@ function paintResult() {
 
 /** 開いたデッキの中身: カードと1枚ごとの点数、推定勝率の内訳。同じカードの最善は、組んだデッキとの違いも */
 function contents(name) {
-  const { mine, same } = report, ids = report[name].deck, { points, parts, average } = engine('score', ids), worth = new Map(points);
+  const { mine, same } = report, ids = report[name].deck, { points, parts } = engine('score', ids), worth = new Map(points);
   const list = [...new Set(ids)].map(id => ({ card: cards[id], n: ids.filter(x => x === id).length }));
   const diff = (a, b) => { const rest = [...b]; return a.filter(id => { const at = rest.indexOf(id); if (at >= 0) rest.splice(at, 1); return at < 0; }); };
   const swap = (title, items) => `<div><h3>${title}</h3>${items.map(id => cards[id]).sort(byCost).map(card => `<div class="strip" ${frame(card)}>${strip(card)}</div>`).join('') || '—'}</div>`;
@@ -492,7 +494,7 @@ function contents(name) {
   return `<div class="contents">
     ${name === 'same' && same.win - mine.win >= .05 ? `<div class="swap">${swap('入れる', diff(ids, mine.deck))}${swap('外す', diff(mine.deck, ids))}</div><button class="main" id="apply">この組み方に直す</button>` : ''}
     ${columns(list, ({ card, n }) => `<div class="strip" ${frame(card)}>${strip(card, `${worth.has(card.id) ? `<em>${signed(worth.get(card.id))}</em>` : ''}${n > 1 ? `<em>×${n}</em>` : ''}`)}</div>`)}
-    <div class="parts"><p><b>平均</b><i></i><span>${average.toFixed(1)}%</span></p>${parts.map(p =>
+    <div class="parts"><p><b>平均</b><i></i><span>${overall.toFixed(1)}%</span></p>${parts.map(p =>
     `<p><b>${esc(p.name)}</b><i class="${p.points < 0 ? 'minus' : ''}" style="--size:${Math.abs(p.points) / widest * 50}%"></i><span>${signed(p.points)}</span></p>`).join('')}</div>
     ${name === 'mine' ? '<div><button id="copy">リストをコピー</button> <span id="copied" role="status"></span></div>' : ''}</div>`;
 }
@@ -653,6 +655,7 @@ async function boot(hot) {
     worker.onmessage = finished;
     worker.postMessage(all[0]);
     tables = engine('tables');
+    overall = engine('average');
     basics = COLORS.map(([c]) => cards.findIndex(card => card.kind === 'basic' && card.colors === c));
   } catch (error) {
     console.error(error);

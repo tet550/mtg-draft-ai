@@ -6,6 +6,7 @@
 //! | 命令 | 答え |
 //! |---|---|
 //! | `tables` | 卓の数 |
+//! | `average` | 全試合の平均勝率（%） |
 //! | `pack 卓 ピック…` | 今の手番のパックのカードID |
 //! | `picks 卓` | 17Lands の利用者のピック42枚 |
 //! | `outlook 卓 ピック…` | 今のパックの候補ごとの [カードID, 見込み, 最もよい候補との差]。よい順 |
@@ -13,7 +14,7 @@
 //! | `best 卓` | 最高デッキの `deck` と `win`、手番ごとの、デッキに入れるために取るカード `picks`（ない手番は -1） |
 //! | `deck カード…` | 取ったカードで組める最も推定勝率の高いデッキの `deck` と `win`（組めなければ null） |
 //! | `lands 枚数 カード…` | 基本土地の色ごとの枚数（白、青、黒、赤、緑の順） |
-//! | `score カード…` | 40枚のデッキの推定勝率 `win`、平均勝率 `average`、内訳 `parts`、カードの点数 `points` |
+//! | `score カード…` | 40枚のデッキの推定勝率 `win`、平均勝率に足す内訳 `parts`、カードの点数 `points` |
 
 use best_deck::data::{Card, DECK, TURNS, Table, data, table, tables};
 use best_deck::pick::{Picker, SAMPLES};
@@ -65,6 +66,7 @@ fn answer(text: &str) -> Result<String, String> {
     };
     match name {
         "tables" => Ok(tables().to_string()),
+        "average" => Ok(data().model.average.to_string()),
         "pack" => {
             let (n, picks) = first()?;
             Ok(list(&seen(&table(n)?, picks)?[picks.len()]))
@@ -225,9 +227,8 @@ fn score(deck: &[Card]) -> Result<String, String> {
     });
     let points = e.points.iter().map(|(c, p)| format!("[{c},{p:.4}]"));
     Ok(format!(
-        "{{\"win\":{:.4},\"average\":{:.4},\"parts\":{},\"points\":{}}}",
+        "{{\"win\":{:.4},\"parts\":{},\"points\":{}}}",
         e.winrate,
-        data().model.average,
         join(parts),
         join(points)
     ))
