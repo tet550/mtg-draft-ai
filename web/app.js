@@ -774,9 +774,9 @@ async function read(url, progress) {
   return new Blob(parts).arrayBuffer();
 }
 
-async function boot(hot) {
-  let saved = hot?.table >= 0 ? hot : null;
-  try { saved ??= JSON.parse(localStorage.getItem(SAVE)); } catch { /* 保存がなければ新しく始める */ }
+async function boot() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SAVE)); } catch { /* 保存がなければ新しく始める */ }
   // 初めて開いたら、日本語を使うブラウザなら日本語、ほかは英語
   const kept = settings(saved ?? { lang: navigator.languages.some(l => /^ja\b/.test(l)) ? 'ja' : 'en' });
   speak(kept.lang);
@@ -823,7 +823,4 @@ async function boot(hot) {
   });
 }
 
-const hot = window.claude?.hot;
-hot?.snapshot?.(() => (state ? ownDraft() : {}));
-if (hot?.ready) hot.ready(boot);
-else boot(hot?.data);
+boot();

@@ -12,8 +12,6 @@
   --W: #f3e9bd; --U: #a3d2ef; --B: #bbb0bf; --R: #f5a990; --G: #a4d3a8; --M: #e7ca72; --N: #c5cfd4; --L: #d2c1a9;
   --print: #17191b;
 }
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
 
 * { box-sizing: border-box; min-width: 0; }
 /* IBM Plex Sans は + − ± × だけを読み込む。日本語版の − ± × は全角の字形で、+ や数字と幅がそろわない */

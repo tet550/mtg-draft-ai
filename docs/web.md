@@ -1,8 +1,8 @@
 # ドラフトのサイトの使い方
 
-ブラウザで1人で TRK の8人ドラフトをして、40枚のデッキを組み、推定勝率で採点するサイトです。17Lands の実際のパックから42枚を取り、同じパックを取った17Lands の利用者、AI予想、理論最善デッキと比べられます。結果は[リンクでシェア](#結果のシェア)できます。点数は[デッキ評価関数](deck_winrate.md)で付けます。画面とカードは、[日本語と英語](#日本語と英語)を切り替えられます。
+ブラウザで1人で TRK の8人ドラフトをして、40枚のデッキを組み、推定勝率で採点するサイトです。https://tet550.github.io/mtg-draft-ai/ で遊べます。17Lands の実際のパックから42枚を取り、同じパックを取った17Lands の利用者、AI予想、理論最善デッキと比べられます。結果は[リンクでシェア](#結果のシェア)できます。点数は[デッキ評価関数](deck_winrate.md)で付けます。画面とカードは、[日本語と英語](#日本語と英語)を切り替えられます。
 
-計算はすべてブラウザの中で行うので、サーバーのプログラムは要りません。[GitHub Pages で公開](#github-pages-で公開する)できます。
+計算はすべてブラウザの中で行うので、サーバーのプログラムは要りません。
 
 ## 組み立てて開く
 
@@ -19,19 +19,16 @@ python3 -m http.server -d target/web
 
 - できるのは静的なファイル11個（合計約3MB）だけなので、どの Web サーバーにも置けます。ファイルの `index.html` を直接開くと、ブラウザの制限で動きません。
 - `--out フォルダー` で出力先を、`--tables N` で入れる[卓の数](#入れる卓の数)を変えられます。
-- `--images` を付けると、[カードの画像](#カードの画像)もファイルとして入れます。claude.ai のアーティファクトに置くときは `--assets` を使います。
 
 ## GitHub Pages で公開する
 
 main が変わるたびに、`.github/workflows/pages.yml` がサイトを組み立てて公開します。アドレスは https://tet550.github.io/mtg-draft-ai/ です。
 
-初めに1回だけ、リポジトリの [Settings → Pages](https://github.com/tet550/mtg-draft-ai/settings/pages) で、「Source」を「GitHub Actions」にしてください。
-
-- リポジトリが非公開のままだと、[GitHub Pro などの有料プラン](https://docs.github.com/en/get-started/learning-about-github/githubs-plans)が必要です。無料プランで使うには、リポジトリも公開します。
-- どちらの場合も、サイトはインターネットの誰でも見られます。
+- 公開の設定は、リポジトリの [Settings → Pages](https://github.com/tet550/mtg-draft-ai/settings/pages) にあります。「Source」は「GitHub Actions」のままにしてください。
+- 無料プランでは、リポジトリを非公開に戻すと、[サイトの公開も止まります](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)。
 - main を変えずに公開し直すときは、リポジトリの Actions で「GitHub Pages」を選び、「Run workflow」を押します。
 - 公開し直してから10分ほどは、前の版が表示されることがあります。
-- SNS に貼ったリンクには、`web/card.png` の画像と、`web/index.html` の `og:title` と `og:description` の文が付きます。画像の場所には公開するアドレスが要るので、組み立てるときに `--address` で渡しています。
+- SNS に貼ったリンクには、`web/card.png` の画像と、`web/index.html` の `og:title` と `og:description` の文が付きます。画像の場所と[シェア](#結果のシェア)のリンクは、組み立てるときに `--address` で渡すアドレスから作ります。
 - ページの下にある出典と、非公式のファンコンテンツであることの表示は、残してください。
 
 ## 画面
@@ -119,7 +116,6 @@ main が変わるたびに、`.github/workflows/pages.yml` がサイトを組み
 - 開いた人のドラフトは消えません。途中の人と、同じ卓をドラフトした人には、代わりに「自分のドラフトに戻る」が出ます。
 - 結果は、アドレスの `#t123-` のあとの約36文字に入っています。サーバーには何も保存しません。言語は、開いた人の設定になります。
 - リンクが途中で切れていると、結果は出ません。サイトのパックのデータを作り直したときも、前のリンクの結果は出なくなることがあります。
-- リンクを開けるのは、サイトを開ける人だけです。claude.ai のアーティファクトに置いたときは、アーティファクトも相手に共有してください。
 
 ### 日本語と英語
 
@@ -171,25 +167,6 @@ main が変わるたびに、`.github/workflows/pages.yml` がサイトを組み
 - 読めるまでの間と、読めないときは、文面を表示します。
 - ボーナスシート（SDS）の30枚のうち27枚は、画像の大きい文字がスター・トレックの人物などの別名で、その下の小さい文字がカード名です。画面の文字は、カード名で表示します。
 - [Scryfall の条件](https://scryfall.com/docs/api)に合わせて、画像の比と色は変えず、下端の作者名と著作権の行には何も重ねません。情報は、絵の下のほうに重ねます。見た目を変えるときも守ってください。
-
-claude.ai のアーティファクトのように、ほかのサイトの画像を表示できない場所に置くときは、画像も入れて組み立てます。日本語版と英語版の341枚ずつ（合わせて約46MB）を Scryfall から取得して `images` に入れ、ページはそちらを読みます。英語版は、ファイル名の最後に `-en` が付きます。
-
-```sh
-python3 scripts/build_web.py --images --out target/site
-```
-
-アーティファクトの1つの版に入れられるファイルは512個までなので、英語版の画像は、ファイルではなくアセット（アーティファクトに追加しておく画像）にします。
-
-1. 上のコマンドでできた `images` の `-en` の341枚を、アーティファクトに追加します（`upload_asset`）。
-2. アセットの一覧（`list_assets` の結果の JSON）を保存して、`--assets` に渡します。一覧にある英語版の画像は `images` に入れず、ページは追加した画像を読みます。
-
-```sh
-python3 scripts/build_web.py --assets target/assets.json --address https://claude.ai/artifact/… --out target/artifact
-```
-
-`--address` には、アーティファクトのリンクを渡します。アーティファクトの中のページは自分のアドレスが分からないので、[シェア](#結果のシェア)のリンクはこのアドレスから作ります。
-
-アーティファクトを組織の外の人と共有すると、その人には英語版の画像が出ず、文面になることがあります。
 
 ### コマンドとの違い
 
