@@ -25,6 +25,7 @@ DATA = ROOT / "data" / "trk"
 TARGET = "wasm32-unknown-unknown"
 TABLES = 2000  # サイトに入れる卓の数。先頭の卓から入れる
 STEP = 0.5  # 実際のデッキの推定勝率の分布の、1区間の幅（ポイント）
+MIN_DRAWN = 300  # 引いた枚数がこれ未満のカードは、誤差が大きいので勝率を出さない
 
 
 def build_engine(tables, out):
@@ -38,10 +39,34 @@ def build_engine(tables, out):
     shutil.copyfile(built, out)
 
 
+def winrates(cards):
+    """カードを初手か通常のドローで引いた試合の勝率（%）。17Lands の GIH WR と同じ数え方で、2枚引けば2回と数える。並びはカードID。
+
+    基本土地と、引いた枚数が足りないカードは None。
+    """
+    drawn, won = Counter(), Counter()
+    with gzip.open(DATA / "games.csv.gz", "rt", encoding="utf8", newline="") as f:
+        for row in csv.DictReader(f):
+            seen = f'{row["hand"]} {row["drawn"]}'.split()
+            drawn.update(seen)
+            if row["won"] == "1":
+                won.update(seen)
+    keys = [str(card["id"]) for card in cards]
+    known = [drawn[k] >= MIN_DRAWN and "Basic" not in card["type_line"] for k, card in zip(keys, cards)]
+    return [round(100 * won[k] / drawn[k], 1) if ok else None for k, ok in zip(keys, known)]
+
+
+def pick_rates():
+    """パックにあったカードを17Lands の利用者が取った割合（%）を、パックの中の手番ごとに。並びはカードID。数の足りない手番は None。"""
+    with (DATA / "pick_rates.csv").open(encoding="utf8", newline="") as f:
+        rows = [[row[key] for key in row if key[0] == "p"] for row in csv.DictReader(f)]
+    return [[round(100 * float(rate)) if rate else None for rate in row] for row in rows]
+
+
 def card_rows(cards, japanese):
     """画面に出すカードの項目。並びはカードID。"""
     rows = []
-    for card, ja in zip(cards, japanese, strict=True):
+    for card, ja, win, rates in zip(cards, japanese, winrates(cards), pick_rates(), strict=True):
         kind = card["type_line"]
         land = "Land" in kind
         colors = card.get("produced_mana", []) if land else card["colors"]
@@ -60,6 +85,8 @@ def card_rows(cards, japanese):
             "set": card["set"],
             "number": card["collector_number"],
             "image": ja["image"],
+            "win": win,
+            "rates": rates,
         })
     return rows
 

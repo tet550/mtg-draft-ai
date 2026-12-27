@@ -7,6 +7,7 @@
 //! |---|---|
 //! | `tables` | 卓の数 |
 //! | `pack 卓 ピック…` | 今の手番のパックのカードID |
+//! | `picks 卓` | 17Lands の利用者のピック42枚 |
 //! | `outlook 卓 ピック…` | 今のパックの候補ごとの [カードID, 見込み, 最もよい候補との差]。よい順 |
 //! | `human 卓`、`best 卓` | 17Lands の利用者のカードで組めるデッキと、最高デッキの、`deck` と `win`（組めなければ null） |
 //! | `deck カード…` | 取ったカードで組める最も推定勝率の高いデッキの `deck` と `win`（組めなければ null） |
@@ -67,6 +68,7 @@ fn answer(text: &str) -> Result<String, String> {
             let (n, picks) = first()?;
             Ok(list(&seen(&table(n)?, picks)?[picks.len()]))
         }
+        "picks" => Ok(list(&table(first()?.0)?.picks)),
         "outlook" => {
             let (n, picks) = first()?;
             outlook(&table(n)?, picks)
@@ -206,12 +208,8 @@ fn score(deck: &[Card]) -> Result<String, String> {
     }
     let e = winrate::evaluate(deck);
     let parts = e.parts.iter().map(|p| {
-        format!(
-            "{{\"name\":{},\"points\":{:.4},\"note\":{}}}",
-            quote(p.name),
-            p.points,
-            quote(&p.note)
-        )
+        let name = quote(p.name);
+        format!("{{\"name\":{name},\"points\":{:.4}}}", p.points)
     });
     let points = e.points.iter().map(|(c, p)| format!("[{c},{p:.4}]"));
     Ok(format!(
@@ -253,10 +251,11 @@ mod tests {
     #[test]
     fn follows_a_recorded_draft() {
         let mut command = "pack 3".to_string();
-        for card in table(3).unwrap().picks {
+        let picks = answer("picks 3").unwrap();
+        for card in picks.trim_matches(['[', ']']).split(',') {
             let pack = answer(&command).unwrap();
             let mut ids = pack.trim_matches(['[', ']']).split(',');
-            assert!(ids.any(|id| id == card.to_string()), "{command}: {card}");
+            assert!(ids.any(|id| id == card), "{command}: {card}");
             command += &format!(" {card}");
         }
         let built = answer("human 3").unwrap();

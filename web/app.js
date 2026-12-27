@@ -5,7 +5,13 @@ const TURNS = 42, PACK = 14, DECK = 40;
 const LANDS = [14, 19]; // 採点するデッキの土地の枚数。実際のデッキのほぼすべてが入り、外れると計算式が当てにならない
 const COLORS = [['W', '白', '平地'], ['U', '青', '島'], ['B', '黒', '沼'], ['R', '赤', '山'], ['G', '緑', '森']];
 const RARITIES = ['mythic', 'rare', 'uncommon', 'common'];
-const LOOKS = [['image', '画像'], ['text', '文面'], ['name', '名前']]; // カードの見せ方
+/** カードに重ねる指標。名前、見出し、マウスを重ねたときの説明。human は印で、ほかは % の値 */
+const MARKS = [
+  ['ai', '先読み', '取ったあとに仕上がるデッキの推定勝率'],
+  ['win', '勝率', '17Lands で、カードを引いた試合の勝率'],
+  ['rate', 'ピック率', '17Lands の利用者が、この手番で取った割合'],
+  ['human', '利用者のピック', '17Lands の利用者が、この卓で取ったカード'],
+];
 const SAVE = 'trk-draft';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -15,8 +21,9 @@ const sum = values => values.reduce((a, b) => a + b, 0);
 
 let engine, worker, cards, decks, tables, basics;
 /** 卓、手番順のピック（取れるカードがない手番は -1）、画面。main はデッキに入れるピックの位置、lands は基本土地の枚数（自動なら null）、
-    hint は先読みを見るか、look は画面ごとの、カードの見せ方 */
+    marks は見る指標の名前、pictures はデッキの画面のカードを画像にするか */
 let state;
+let humans; // 17Lands の利用者のピック42枚
 let shown = []; // 今のパックのカード（画面の並び）
 let selected = null; // shown のうち、選んでいるカードの位置
 let ahead = []; // 先に読んでいる画像。参照がなくなると捨てられるので、表示するまで持っておく
@@ -47,7 +54,7 @@ function finished({ data }) {
     Object.assign(job, { done: true, answer: data.answer });
     if (data.error) console.error(data.key, data.error);
     lookahead();
-    if (state.view === 'draft') paintHints();
+    if (state.view === 'draft') paintMarks();
     if (state.view === 'score') paintScore();
   }
   pump();
@@ -102,19 +109,21 @@ const face = (card, short) => `
   <span class="text">${card.kind === 'basic' ? symbol(`{${card.colors}}`) : `<span class="lines">${rules(card.text, short)}</span>`}</span>
   ${card.size ? `<span class="size">${esc(card.size)}</span>` : ''}`;
 
+/** 1行の札の中身。end は、マナコストのあとに付けるもの */
 const strip = (card, end = '') => `<b>${esc(card.name)}</b><span class="cost">${symbols(card.cost)}${end}</span>`;
 
 /** カードの画像。文面の上に重ねるので、読めるまで、または読めないときは、文面が見える */
 const image = card => `<img src="${esc(card.image)}" alt="">`;
 
-/** 押せる札。i は押したときに使う位置。end があれば、パックの札として見込みの欄を付ける */
-function piece(card, i, look, end) {
-  const tag = `data-i="${i}" ${frame(card)}`;
-  if (look === 'name') return `<button class="strip" ${tag}>${strip(card, end ? '<em class="foot"></em>' : '')}</button>`;
-  const [again, foot] = end ? ['<span class="again">もう1回押すと取る</span>', '<span class="foot"></span>'] : ['', ''];
-  if (look === 'text') return `<button class="card" ${tag}>${face(card, true)}${again}${foot}</button>`;
-  return `<button class="scan" ${tag}><span class="card">${face(card, true)}${image(card)}${again}</span>${foot}</button>`;
-}
+/** 押せる札。i は押したときに使う位置、over は画像に重ねるもの */
+const tile = (card, i, over = '') => `<button class="scan" data-i="${i}" ${frame(card)}><span class="card">${face(card, true)}${image(card)}${over}</span></button>`;
+const tag = (card, i) => `<button class="strip" data-i="${i}" ${frame(card)}>${strip(card)}</button>`;
+
+/** 手番 turn のパックのカードの指標。rows は候補ごとの見込みで、計算中なら undefined。値のないものは null */
+const figures = (card, turn, rows) => ({
+  ai: rows && (rows.find(([id]) => id === card.id)?.[1] ?? null), win: card.win, rate: card.rates[turn % PACK],
+});
+const percent = (name, value) => (value === undefined ? '…' : value === null ? '—' : `${name === 'rate' ? value : value.toFixed(1)}<small>%</small>`);
 
 const rank = card => [card.kind === 'basic', RARITIES.indexOf(card.rarity), card.colors.length !== 1,
   'WUBRG'.indexOf(card.colors[0]), card.kind === 'land', card.mv, card.id];
@@ -133,6 +142,19 @@ function curve(list) {
   return [...groups, ['土地', lands]];
 }
 
+/** マナ総量ごとの列。list は { i, card, n }（n は枚数で、なければ1枚）、show は札の作り方。
+    lands は基本土地の枚数で、あれば、増やしたり減らしたりする欄を土地の列に付ける */
+function columns(list, show, look = '', lands = null) {
+  return `<div class="curve ${look}">${curve(list).map(([name, group]) => {
+    const own = name === '土地' && lands, n = sum(group.map(x => x.n ?? 1)) + (own ? sum(lands) : 0);
+    return `<div class="group ${group.length || own ? '' : 'none'}" style="--n:${group.length}"><h4>${name} <span>${n}</span></h4>${group.map(show).join('')}${own ? steppers(lands) : ''}</div>`;
+  }).join('')}</div>`;
+}
+
+const steppers = lands => `<div class="lands">${COLORS.map(([c, , land], k) => `<div class="stepper" style="--a:var(--${c})">
+  <button data-land="${k}" data-step="-1" aria-label="${land}を1枚減らす" ${lands[k] ? '' : 'disabled'}>−</button><span>${land} <b>${lands[k]}</b></span><button data-land="${k}" data-step="1" aria-label="${land}を1枚増やす">＋</button></div>`).join('')}
+  ${state.lands ? '<button id="landsAuto">自動</button>' : ''}</div>`;
+
 /* ---- 状態 ---- */
 
 const taken = () => state.picks.map((id, i) => ({ i, card: cards[id] })).filter(x => x.card);
@@ -143,10 +165,16 @@ function save() {
   try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch { /* 保存できない環境でも、そのまま使える */ }
 }
 
-function begin(table, keep = {}) {
+/** 卓を替えても残す設定。初めは、指標をすべて見せる */
+const settings = ({ marks, pictures } = {}) => ({
+  marks: MARKS.map(([name]) => name).filter(name => !Array.isArray(marks) || marks.includes(name)), pictures: !!pictures,
+});
+
+function begin(table, keep) {
   jobs.clear();
   selected = null;
-  state = { table, picks: [], view: 'draft', main: [], lands: null, hint: false, look: { draft: 'image', deck: 'name' }, ...keep };
+  state = { table, picks: [], view: 'draft', main: [], lands: null, ...keep };
+  humans = engine('picks', table);
   for (const who of ['human', 'best']) ask(2, who, table);
   lookahead();
   if (location.hash !== `#t${table}`) location.replace(`#t${table}`);
@@ -155,7 +183,7 @@ function begin(table, keep = {}) {
 /** 保存した状態を読む。今のデータで続けられなければ null */
 function restored(saved) {
   try {
-    const { table, picks, view, main, lands, hint, look } = saved;
+    const { table, picks, view, main, lands } = saved;
     if (!(table < tables) || !Array.isArray(picks) || picks.length > TURNS) return null;
     if (picks.length) {
       const last = engine('pack', table, picks.slice(0, -1));
@@ -163,8 +191,7 @@ function restored(saved) {
     }
     const done = picks.length === TURNS;
     const ok = Array.isArray(main) && main.every(i => cards[picks[i]]) && (!lands || lands.length === 5);
-    const known = (name, usual) => (LOOKS.some(([id]) => id === name) ? name : usual);
-    return { table, picks, view: done && ok && ['deck', 'score'].includes(view) ? view : 'draft', main: ok ? main : [], lands: ok ? lands : null, hint: !!hint, look: { draft: known(look?.draft, 'image'), deck: known(look?.deck, 'name') } };
+    return { table, picks, view: done && ok && ['deck', 'score'].includes(view) ? view : 'draft', main: ok ? main : [], lands: ok ? lands : null, ...settings(saved) };
   } catch {
     return null;
   }
@@ -258,12 +285,9 @@ function deck() {
   return { list, lands, ids: [...own, ...lands.flatMap((n, k) => Array(n).fill(basics[k]))] };
 }
 
-/** 採点する前に直すところ。なければ空 */
-function problem(ids) {
-  const off = ids.length - DECK, { lands } = shape(ids);
-  if (off) return off > 0 ? `${off}枚多い` : `あと${-off}枚`;
-  return lands < LANDS[0] || lands > LANDS[1] ? `土地を${LANDS.join('〜')}枚に` : '';
-}
+/** 採点できるデッキか */
+const landsFit = n => n >= LANDS[0] && n <= LANDS[1];
+const scorable = ids => ids.length === DECK && landsFit(shape(ids).lands);
 
 /** 取ったカードで最も推定勝率の高い組み方にする。組めなければ false */
 function autoBuild() {
@@ -285,22 +309,21 @@ function autoBuild() {
 function unusual(ids) {
   const { lands, creatures, light, heavy, average } = shape(ids);
   const checks = [
-    ['土地', lands, 16, 17, '枚'], ['クリーチャー', creatures, 11, 18, '枚'], ['2マナ以下のカード', light, 6, 14, '枚'],
-    ['5マナ以上のカード', heavy, 1, 7, '枚'], ['土地以外の平均マナ総量', Math.round(average * 10) / 10, 2.5, 3.7, ''],
+    ['土地', lands, 16, 17, '枚'], ['クリーチャー', creatures, 11, 18, '枚'], ['2マナ以下', light, 6, 14, '枚'],
+    ['5マナ以上', heavy, 1, 7, '枚'], ['平均マナ', Math.round(average * 10) / 10, 2.5, 3.7, ''],
   ];
-  return checks.filter(([, n, low, high]) => n < low || n > high)
-    .map(([name, n, low, high, unit]) => `${name} ${n}${unit}（多くのデッキは${low}〜${high}${unit}）`);
+  return checks.filter(([, n, low, high]) => n < low || n > high).map(([name, n, , , unit]) => `${name} ${n}${unit}`);
 }
 
 /* ---- 画面 ---- */
 
 function render() {
-  const done = state.picks.length, ready = done === TURNS && !problem(deck().ids);
+  const done = state.picks.length, ready = done === TURNS && scorable(deck().ids);
   if (state.view === 'score' && !ready) state.view = 'deck';
   save();
   $('#registry').textContent = `TRK-${String(state.table).padStart(4, '0')}`;
   $('#windows').innerHTML = Array.from({ length: TURNS }, (_, k) => `<i class="${k < done ? 'lit' : k === done ? 'now' : ''}"></i>`).join('');
-  $('#windows').setAttribute('aria-label', `${TURNS}手のうち${done}手を終えました`);
+  $('#windows').setAttribute('aria-label', `${done} / ${TURNS}手`);
   for (const button of document.querySelectorAll('nav button')) {
     const view = button.dataset.view;
     button.disabled = view === 'deck' && done < TURNS || view === 'score' && !ready;
@@ -311,43 +334,27 @@ function render() {
     section.hidden = section.id !== state.view;
     section.replaceChildren();
   }
+  peek();
   ({ draft: renderDraft, deck: renderDeck, score: renderScore })[state.view]();
 }
 
-const toggle = (id, name, on) => `<label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${name}</label>`;
-const looks = () => `<div class="looks" role="group" aria-label="カードの見せ方">${LOOKS.map(([id, name]) =>
-  `<button data-look="${id}" aria-pressed="${id === state.look[state.view]}">${name}</button>`).join('')}</div>`;
-const place = turn => `${Math.floor(turn / PACK) + 1}パック目 ${turn % PACK + 1}手目`;
-
 function renderDraft() {
-  const turn = state.picks.length, look = state.look.draft;
-  shown = turn < TURNS ? pack() : [];
-  const counts = COLORS.map(([c]) => pool().filter(x => x.card.cost && x.card.colors.includes(c)).length);
+  const turn = state.picks.length, own = pool().map(x => x.card), on = turn < TURNS;
+  shown = on ? pack() : [];
+  const counts = COLORS.map(([c]) => [c, own.filter(card => card.cost && card.colors.includes(c)).length]).filter(([, n]) => n);
   $('#draft').innerHTML = `
-    <div class="work">
-      <div class="bar">
-        <h2 tabindex="-1">${turn < TURNS ? place(turn) : '42枚を取り終えました'}</h2>
-        <button id="undo" ${turn ? '' : 'disabled'}>1手戻す</button>
-        ${toggle('hint', '先読み', state.hint)}${looks()}
-      </div>
-      ${state.hint ? '<p class="note">数字は、そのカードを取ると最後にどのくらいの推定勝率のデッキになりそうかの見込みです。</p>'
-    : turn ? '' : '<p class="note">カードを押すと選び、もう1回押すと取ります。42枚を取ったら、デッキを組んで採点します。</p>'}
-      ${turn < TURNS ? `<div class="pack ${look} ${state.hint ? 'hints' : ''} ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">
-        ${shown.map((card, i) => piece(card, i, look, true)).join('')}
-      </div>` : '<button class="main" data-go="deck">デッキを組む</button>'}
+    <div class="bar">
+      <h2 tabindex="-1">${on ? `${Math.floor(turn / PACK) + 1}パック目 ${turn % PACK + 1}手目` : 'ドラフト完了'}</h2>
+      ${turn ? '<button id="undo">1手戻す</button>' : ''}
+      ${on ? `<div class="chips" role="group" aria-label="カードに重ねる指標">${MARKS.map(([name, label, about]) =>
+    `<button data-mark="${name}" title="${about}" aria-pressed="${state.marks.includes(name)}">${label}</button>`).join('')}</div>` : ''}
     </div>
-    <aside>
-      <div class="peek ${look}"></div>
-      <div class="pool">
-        <h3>取ったカード ${taken().length}</h3>
-        <p class="counts">${COLORS.map(([c], k) => `<span>${symbol(`{${c}}`)}${counts[k]}</span>`).join('')}</p>
-        ${curve(taken()).filter(([, group]) => group.length).map(([name, group]) => `<h4>${name}</h4><ul>${group.map(({ card }) => `<li class="strip" ${frame(card)}>${strip(card)}</li>`).join('')}</ul>`).join('') || '<p class="note">まだありません。</p>'}
-      </div>
-    </aside>`;
-  if (turn < TURNS) outlook(turn, state.hint ? 0 : 1);
-  if (selected !== null) peek(shown[selected], true);
-  paintHints();
-  if (look === 'image' && turn + 1 < TURNS) preload();
+    ${on ? `<div class="pack ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">${shown.map((card, i) => tile(card, i, '<span class="take">取る</span><span class="marks"></span>')).join('')}</div>` : ''}
+    ${turn ? `<div class="bar"><h3>取ったカード</h3><p class="counts">${counts.map(([c, n]) => `<span>${symbol(`{${c}}`)}${n}</span>`).join('')}</p></div>
+      ${columns(taken(), ({ card }) => `<div class="strip" ${frame(card)}>${strip(card)}</div>`)}` : ''}`;
+  if (on) outlook(turn, 1); // 先読みを見せていなくても、振り返りで使う
+  paintMarks();
+  if (turn + 1 < TURNS) preload();
 }
 
 /** 次の手番のパックの画像を、先に読んでおく。中身は、今どのカードを取っても変わらない */
@@ -356,77 +363,61 @@ function preload() {
     .map(id => Object.assign(new Image(), { fetchPriority: 'low', src: cards[id].image }));
 }
 
-/** パックの札の、選んでいる印と、先読みを見るときの見込み */
-function paintHints() {
+/** パックの札に、選んでいる印と指標を付ける。指標ごとに、パックの中で最も高い値を目立たせる */
+function paintMarks() {
   if (!shown.length) return;
-  const turn = state.picks.length;
-  const rows = state.hint ? outlook(turn, 0) : null;
+  const turn = state.picks.length, on = name => state.marks.includes(name), rows = on('ai') ? outlook(turn, 0) : undefined;
+  const values = shown.map(card => figures(card, turn, rows));
+  const high = Object.fromEntries(MARKS.map(([name]) => [name, Math.max(...values.map(v => v[name] ?? -1))]));
+  const human = on('human') ? shown.findIndex(card => card.id === humans[turn]) : -1;
   for (const button of document.querySelectorAll('.pack button')) {
-    const i = +button.dataset.i, foot = $('.foot', button), row = rows?.find(([id]) => id === shown[i].id);
+    const i = +button.dataset.i;
     button.setAttribute('aria-pressed', i === selected);
-    button.classList.toggle('best', !!row && row === rows[0]);
-    foot.innerHTML = !state.hint ? '' : !rows ? '計算中' : !row ? '比べません'
-      : `${row[1].toFixed(1)}% ${row === rows[0] ? '最もよい' : `<span>${signed(-row[2])}</span>`}`;
+    $('.marks', button).innerHTML = MARKS.map(([name, label]) => (!on(name) ? '' : name !== 'human'
+      ? `<span class="${values[i][name] === high[name] ? 'high' : ''}">${label}<b>${percent(name, values[i][name])}</b></span>`
+      : i === human ? `<em>${label}</em>` : '')).join('');
   }
 }
 
-function select(i) {
+/** 今のパックの i 番目のカードを選ぶ。null なら、選ぶのをやめる。x は押した位置 */
+function select(i, x) {
   selected = i;
-  peek(shown[i], true);
-  paintHints();
-  $('.pack [aria-pressed="true"]').scrollIntoView({ block: 'nearest' });
+  peek(shown[i], x);
+  paintMarks();
+  if (i !== null) $('.pack [aria-pressed=true]').scrollIntoView({ block: 'nearest' });
 }
 
-const wide = () => matchMedia('(min-width: 1000px)').matches; // 横に、カードを大きく見せる欄がある幅
+const wide = () => matchMedia('(min-width: 1000px)').matches; // カードを大きく見せても、残りが十分に見える幅
 
-/** カードを大きく見せる。button なら、取るボタンも付ける。ドラフト中の狭い画面では、画像より読みやすい文面にする */
-function peek(card, button = false) {
-  const box = $(`#${state.view} .peek`), score = state.view === 'score', key = card ? `${card.id} ${button}` : '';
+/** カードを大きく見せる。画像は、押したかマウスを重ねた位置 x と反対の側に出す。
+    ドラフト中の狭い画面では、画像より読みやすい文面と、取るボタンを下に出す。card がなければ閉じる */
+function peek(card, x = 0) {
+  const box = $('#peek'), sheet = state.view === 'draft' && !wide(), key = card ? `${card.id} ${sheet}` : '';
+  if (card) box.className = sheet ? 'sheet' : x > innerWidth / 2 ? 'left' : '';
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  const picture = state.look[state.view] !== 'text' && (score || wide());
-  box.classList.toggle('chosen', !!card && (score || button));
-  box.innerHTML = card ? `<div class="card full" ${frame(card)}>${face(card, false)}${picture ? image(card) : ''}</div>${button ? '<button class="main" id="take">このカードを取る</button>' : ''}` : '';
+  box.innerHTML = card ? `<div class="card" ${frame(card)}>${face(card, false)}${sheet ? '' : image(card)}</div>${sheet ? '<button class="main" id="take">取る</button>' : ''}` : '';
 }
 
 function renderDeck() {
-  const now = deck(), form = shape(now.ids), wrong = problem(now.ids), colors = deckColors(), look = state.look.deck;
-  const groups = (list, empty) => curve(list).some(([, group]) => group.length)
-    ? curve(list).map(([name, group]) => `<div class="group ${group.length ? '' : 'none'}" style="--n:${group.length}"><h4>${name} <span>${group.length}</span></h4>${group.map(({ i, card }) => piece(card, i, look)).join('')}</div>`).join('')
-    : `<p class="note">${empty}</p>`;
-  const rest = pool().filter(x => !state.main.includes(x.i));
+  const now = deck(), form = shape(now.ids), colors = deckColors(), { pictures } = state, fit = landsFit(form.lands);
+  const rest = pool().filter(x => !state.main.includes(x.i)), piece = ({ i, card }) => (pictures ? tile : tag)(card, i);
   $('#deck').innerHTML = `
-    <div class="work">
-      <div class="bar">
-        <h2 tabindex="-1">デッキを組む</h2>
-        <button id="auto">自動で組む</button>
-        <button id="clear" ${state.main.length ? '' : 'disabled'}>全部外す</button>
-        ${looks()}
-      </div>
-      <p class="note" id="message" role="status"></p>
-      <fieldset class="colors"><legend>色ごとに出し入れ</legend>${COLORS.map(([c, name]) =>
-    `<button data-color="${c}" aria-pressed="${colors.includes(c)}">${symbol(`{${c}}`)}${name}</button>`).join('')}</fieldset>
-      <h3>デッキ ${now.list.length}</h3>
-      <div class="curve ${look}">${groups(now.list, '下のカードを押すと、デッキに入ります。')}</div>
-      <div class="bar">
-        <h3>基本土地 ${sum(now.lands)}</h3>
-        ${toggle('landsAuto', '自動で割り振る', !state.lands)}
-      </div>
-      <div class="lands">${COLORS.map(([c, , land], k) => `<div class="stepper" style="--a:var(--${c})">
-        <button data-land="${k}" data-step="-1" aria-label="${land}を1枚減らす" ${now.lands[k] ? '' : 'disabled'}>−</button>
-        <span>${land} <b>${now.lands[k]}</b></span>
-        <button data-land="${k}" data-step="1" aria-label="${land}を1枚増やす">＋</button></div>`).join('')}</div>
-      <h3>使わないカード ${rest.length}</h3>
-      <div class="curve rest ${look}">${groups(rest, 'ありません。')}</div>
+    <div class="bar">
+      <h2 tabindex="-1">デッキ</h2>
+      <div class="colors" role="group" aria-label="色ごとに出し入れ">${COLORS.map(([c, name]) =>
+    `<button data-color="${c}" aria-label="${name}" aria-pressed="${colors.includes(c)}">${symbol(`{${c}}`)}</button>`).join('')}</div>
+      <button id="auto">自動で組む</button>
+      <div class="chips"><button id="pictures" aria-pressed="${pictures}">画像</button></div>
     </div>
-    <aside>
-      <div class="tally">
-        <p class="total ${wrong ? 'off' : ''}"><b class="numerals">${now.ids.length}</b><span>/ ${DECK}枚<br>${wrong}</span></p>
-        <p class="facts"><span>土地 ${form.lands}</span><span>クリーチャー ${form.creatures}</span><span>平均 ${form.average.toFixed(1)}マナ</span></p>
-        <button class="main" id="submit" ${wrong ? 'disabled' : ''}>採点する</button>
-      </div>
-      <div class="peek ${look}"></div>
-    </aside>`;
+    <p id="message" role="status"></p>
+    ${columns(now.list, piece, pictures ? 'image' : '', now.lands)}
+    ${rest.length ? `<h3>使わないカード</h3>${columns(rest, piece, pictures ? 'image' : 'rest')}` : ''}
+    <div class="tally">
+      <p class="total ${now.ids.length === DECK ? '' : 'off'}"><b class="numerals">${now.ids.length}</b> / ${DECK}</p>
+      <p class="facts"><span class="${fit ? '' : 'off'}">土地 ${form.lands}${fit ? '' : `（${LANDS.join('〜')}枚に）`}</span><span>クリーチャー ${form.creatures}</span><span>平均 ${form.average.toFixed(1)}マナ</span></p>
+      <button class="main" id="submit" ${scorable(now.ids) ? '' : 'disabled'}>採点する</button>
+    </div>`;
 }
 
 /* ---- 採点 ---- */
@@ -437,17 +428,15 @@ function below(win) {
   return sum(decks.counts.map((n, k) => n * Math.min(1, Math.max(0, at - k)))) / sum(decks.counts);
 }
 
-/** 採点の結果: デッキ ids、その点数 mine、同じカードの最善 same、時間のかかる計算の答え human、ai、best */
+/** 採点の結果。デッキと推定勝率の組で、mine は組んだデッキ、same は同じカードの最善、ai、human、best は時間のかかる計算の答え。
+    open は、中身を開いているデッキの名前 */
 let report;
-let tab; // 見比べているデッキ
 
 function renderScore() {
   const { ids } = deck();
-  report = { ids, mine: engine('score', ids), same: engine('deck', pool().map(x => x.card.id)) };
-  tab = 'mine';
+  report = { mine: { deck: ids, win: engine('score', ids).win }, same: engine('deck', pool().map(x => x.card.id)), open: new Set() };
   for (let turn = 0; turn < TURNS; turn++) if (state.picks[turn] >= 0) outlook(turn, 3);
-  $('#score').innerHTML = '<div id="result"></div><div id="build"></div><div id="review"></div><div id="compare"></div><div class="peek"></div>';
-  paintBuild();
+  $('#score').innerHTML = '<div id="result"></div><div id="review"></div>';
   paintScore();
 }
 
@@ -456,141 +445,100 @@ function paintScore() {
   const others = { human: ask(1, 'human', state.table), best: ask(1, 'best', state.table), ai: lookahead() };
   const known = Object.values(others).filter(Boolean).length;
   if (known !== report.known) {
+    const focus = document.activeElement;
     Object.assign(report, others, { known });
     paintResult();
-    paintCompare();
+    refocus(focus);
   }
   if (!$('#review .rounds')) paintReview();
 }
 
 function paintResult() {
-  const { ids, mine, same, human, ai, best } = report;
-  const position = Math.max(1, Math.round((1 - below(mine.win)) * 100));
-  const rows = [
-    ['最高デッキ', '先のパックをすべて知っている場合の上限', best],
-    ['先読み', '毎回、見込みが最もよいカードを取ったデッキ', ai],
-    ['同じカードの最善', 'あなたの42枚で組める最もよいデッキ', same],
-    ['17Lands の利用者', 'このパックを実際に取った人のカードで組める最もよいデッキ', human],
-  ].sort((a, b) => (b[2]?.win ?? 0) - (a[2]?.win ?? 0));
-  const wins = [mine.win, ...rows.map(r => r[2]?.win).filter(Boolean)];
+  const { mine, same, human, ai, best, open } = report, odd = unusual(mine.deck);
+  const rows = [['best', '最高デッキ', best], ['ai', '先読み', ai], ['same', '同じカードの最善', same], ['mine', 'あなた', mine], ['human', '17Lands の利用者', human]]
+    .sort((a, b) => (b[2]?.win ?? 0) - (a[2]?.win ?? 0));
+  const wins = rows.map(r => r[2]?.win).filter(Boolean);
   const low = Math.min(44, Math.floor(Math.min(...wins)) - 1), high = Math.max(72, Math.ceil(Math.max(...wins)) + 1);
-  const x = win => (win - low) / (high - low) * 100;
+  const x = win => (win - low) / (high - low) * 100, you = x(mine.win);
   const peak = Math.max(...decks.counts);
   const hill = decks.counts.map((n, k) => [x(decks.from + (k + .5) * decks.step), 100 - n / peak * 92]).filter(([at]) => at >= 0 && at <= 100);
   const area = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${hill[0][0]} 100L${hill.map(p => p.map(v => v.toFixed(2)).join(' ')).join('L')}L${hill.at(-1)[0]} 100z"/></svg>`;
-  const row = ([name, note, answer]) => {
-    const [a, b] = [answer?.win ?? mine.win, mine.win].map(x).sort((a, b) => a - b);
-    return `<div class="row"><div class="label"><b>${name}</b><small>${note}</small></div>
-        <div class="lane">${answer?.win ? `<i class="gap" style="left:${a}%;width:${b - a}%"></i><i class="dot" style="left:${x(answer.win)}%"></i>` : ''}</div>
-        <p class="value">${answer?.win ? `<b>${answer.win.toFixed(1)}%</b> ${signed(answer.win - mine.win)}` : answer ? '組めません' : '計算中'}</p></div>`;
+  const row = ([name, label, answer]) => {
+    const { win } = answer ?? {}, at = win ? x(win) : you;
+    const inside = `<b>${label}</b><span class="lane">${win ? `<i class="gap" style="left:${Math.min(at, you)}%;width:${Math.abs(at - you)}%"></i><i class="dot" style="left:${at}%"></i>` : ''}</span>
+        <span class="value">${win ? `<b>${win.toFixed(1)}%</b>${name === 'mine' ? '' : ` ${signed(win - mine.win)}`}` : answer ? '組めません' : '計算中'}</span>`;
+    return win ? `<details class="${name}" ${open.has(name) ? 'open' : ''}><summary class="row" data-deck="${name}">${inside}</summary>${open.has(name) ? contents(name) : ''}</details>` : `<p class="row">${inside}</p>`;
   };
-  const gap = ai?.win ? ai.win - mine.win : 0, warnings = unusual(ids);
-  const versus = !ai ? '同じ卓を先読みで取ったデッキと比べています。' : !ai.win ? '同じ卓を先読みで取ったカードでは、デッキを自動で組めません。'
-    : gap >= .05 ? `同じ卓を先読みで取ったデッキまで、あと${gap.toFixed(1)}ポイントです。` : gap > -.05 ? '同じ卓を先読みで取ったデッキと並びました。'
-      : `同じ卓を先読みで取ったデッキを、${(-gap).toFixed(1)}ポイント上回りました。`;
   $('#result').innerHTML = `
     <div class="verdict">
       <h2 tabindex="-1">推定勝率 <b class="numerals">${mine.win.toFixed(1)}<small>%</small></b></h2>
-      <div>
-        <p class="lead">17Lands の利用者のデッキ100個と並べると、上から${position}番目くらいの強さです。</p>
-        <p>${versus}</p>
-      </div>
+      <button class="main" id="next">別の卓</button>
     </div>
-    ${warnings.length ? `<p class="warning">実際のデッキにあまりない形なので、推定が外れやすくなっています: ${warnings.map(esc).join('、')}</p>` : ''}
-    <div class="scale" style="--you:${x(mine.win)}%">
-      <div class="row flag"><div class="lane"><b>あなたのデッキ ${mine.win.toFixed(1)}%</b></div></div>
-      <div class="row spread"><div class="label"><b>実際のデッキの分布</b><small>17Lands の利用者のデッキ${(sum(decks.counts) / 1e4).toFixed(1)}万個。色の濃い側が、あなたより低いデッキ</small></div>
-        <div class="lane">${area}<div class="beaten">${area}</div></div></div>
+    ${odd.length ? `<p class="odd">推定が外れやすい構成: ${odd.join('、')}</p>` : ''}
+    <div class="scale" style="--you:${you}%">
+      <p class="row spread"><b>17Lands のデッキ</b><span class="lane">${area}<span class="beaten">${area}</span></span><span class="value">上位 <b>${Math.max(1, Math.round((1 - below(mine.win)) * 100))}%</b></span></p>
       ${rows.map(row).join('')}
-      <div class="row axis"><div class="lane">${[45, 50, 55, 60, 65, 70].map(v => `<span style="left:${x(v)}%">${v}%</span>`).join('')}</div></div>
+      <p class="row axis"><span class="lane">${[50, 60, 70].map(v => `<span style="left:${x(v)}%">${v}%</span>`).join('')}</span></p>
     </div>`;
 }
 
-function paintBuild() {
-  const { ids, mine, same } = report;
-  const widest = Math.max(1, ...mine.parts.map(p => Math.abs(p.points)));
+/** 開いたデッキの中身: カードと1枚ごとの点数、推定勝率の内訳。同じカードの最善は、組んだデッキとの違いも */
+function contents(name) {
+  const { mine, same } = report, ids = report[name].deck, { points, parts, average } = engine('score', ids), worth = new Map(points);
+  const list = [...new Set(ids)].map(id => ({ card: cards[id], n: ids.filter(x => x === id).length }));
   const diff = (a, b) => { const rest = [...b]; return a.filter(id => { const at = rest.indexOf(id); if (at >= 0) rest.splice(at, 1); return at < 0; }); };
-  const gain = same.win - mine.win;
-  const list = (title, items) => `<div><h4>${title}</h4><ul>${items.map(id => cards[id]).sort(byCost).map(card => `<li class="strip" ${frame(card)}>${strip(card)}</li>`).join('') || '<li class="note">なし</li>'}</ul></div>`;
-  $('#build').innerHTML = `
-    <div class="parts">
-      <h3>推定勝率の内訳</h3>
-      <p class="note">平均的なデッキの ${mine.average.toFixed(1)}% から、要素ごとに足し引きした値です。</p>
-      ${mine.parts.map(p => `<div class="part"><b>${esc(p.name)}</b><i class="${p.points < 0 ? 'minus' : ''}" style="--size:${Math.abs(p.points) / widest * 50}%"></i><span>${signed(p.points)}</span><small>${esc(p.note) || '入れたカードの強さの合計'}</small></div>`).join('')}
-    </div>
-    <div class="fix">
-      <h3>${!same.deck ? '組み方は比べられません' : gain < .05 ? 'これ以上の組み方は見つかりません' : `組み方だけで、あと${gain.toFixed(1)}ポイント上がります`}</h3>
-      ${!same.deck ? '<p>取ったカードでは、比べる相手になる1〜2色のデッキを自動で組めません。</p>'
-    : gain < .05 ? '<p>同じ42枚から探した最もよいデッキと、ほぼ同じ推定勝率です。</p>'
-      : `<div class="swap">${list('入れる', diff(same.deck, ids))}${list('外す', diff(ids, same.deck))}</div>`}
-      <p class="buttons">${same.deck && gain >= .05 ? '<button id="apply">この組み方に直す</button>' : ''}<button data-go="deck">デッキを直す</button><button id="copy">デッキリストをコピー</button></p>
-      <p class="note" id="copied" role="status"></p>
-    </div>`;
+  const swap = (title, items) => `<div><h4>${title}</h4>${items.map(id => cards[id]).sort(byCost).map(card => `<div class="strip" ${frame(card)}>${strip(card)}</div>`).join('') || '—'}</div>`;
+  const widest = Math.max(1, ...parts.map(p => Math.abs(p.points)));
+  return `<div class="contents">
+    ${name === 'same' && same.win - mine.win >= .05 ? `<div class="swap">${swap('入れる', diff(ids, mine.deck))}${swap('外す', diff(mine.deck, ids))}</div><button class="main" id="apply">この組み方に直す</button>` : ''}
+    ${columns(list, ({ card, n }) => `<div class="strip" ${frame(card)}>${strip(card, `${worth.has(card.id) ? `<em>${signed(worth.get(card.id))}</em>` : ''}${n > 1 ? `<em>×${n}</em>` : ''}`)}</div>`)}
+    <div class="parts"><p><b>平均</b><i></i><span>${average.toFixed(1)}%</span></p>${parts.map(p =>
+    `<p><b>${esc(p.name)}</b><i class="${p.points < 0 ? 'minus' : ''}" style="--size:${Math.abs(p.points) / widest * 50}%"></i><span>${signed(p.points)}</span></p>`).join('')}</div>
+    ${name === 'mine' ? '<div><button id="copy">リストをコピー</button> <span id="copied" role="status"></span></div>' : ''}</div>`;
 }
 
 function paintReview() {
   const turns = state.picks.map((id, turn) => ({ id, turn, rows: id < 0 ? [] : outlook(turn, 3) }));
-  const ready = turns.filter(t => t.rows).length;
+  const ready = turns.filter(t => t.rows).length, title = '<h3>ピックの振り返り</h3>';
   if (ready < TURNS) {
-    $('#review').innerHTML = `<h3>ピックの振り返り</h3><p class="note">1手ずつ先読みと比べています（${ready} / ${TURNS}）</p>`;
+    $('#review').innerHTML = `${title}<p>計算中 ${ready} / ${TURNS}</p>`;
     return;
   }
   for (const t of turns) {
-    const own = t.rows.find(([id]) => id === t.id);
-    t.loss = own ? own[2] : null;
+    t.loss = t.rows.find(([id]) => id === t.id)?.[2] ?? null; // 見込みを比べないカード（基本土地など）なら null
     t.best = t.rows[0]?.[0];
   }
-  const judged = turns.filter(t => t.loss !== null), close = judged.filter(t => t.loss < .1).length;
+  const no = t => `<span class="no">${t.turn % PACK + 1}</span>`;
   const round = r => {
     const list = turns.slice(r * PACK, r * PACK + PACK);
-    return `<div><h4>${r + 1}パック目 <span>差の合計 ${signed(-sum(list.map(t => t.loss ?? 0)))}</span></h4>${list.map(t => t.id < 0
-      ? `<p class="turn"><span class="no">${t.turn % PACK + 1}</span><span class="note">取れるカードなし</span></p>`
-      : `<details class="turn" data-turn="${t.turn}"><summary><span class="no">${t.turn % PACK + 1}</span><span class="strip" ${frame(cards[t.id])}><b>${esc(cards[t.id].name)}</b></span>
-        <span class="loss ${t.loss >= .1 ? '' : 'close'}">${t.loss === null ? '—' : t.loss < .1 ? '同じ' : signed(-t.loss)}</span>
-        ${t.id !== t.best && (t.loss === null || t.loss >= .1) ? `<span class="better" data-card="${t.best}">先読みは ${esc(cards[t.best].name)}</span>` : ''}${t.loss >= .1 ? `<i class="cost-bar" style="width:${Math.min(100, t.loss / 3 * 100)}%"></i>` : ''}</summary></details>`).join('')}</div>`;
+    return `<div><h4>${r + 1}パック目 <span>${signed(-sum(list.map(t => t.loss ?? 0)))}</span></h4>${list.map(t => (t.id < 0 ? `<p class="turn">${no(t)}—</p>`
+      : `<details class="turn" data-turn="${t.turn}"><summary>${no(t)}<span class="strip" ${frame(cards[t.id])}><b>${esc(cards[t.id].name)}</b></span>
+        <span class="loss ${t.loss >= .1 ? '' : 'close'}">${t.loss === null ? '—' : t.loss < .1 ? '±0.0' : signed(-t.loss)}</span>
+        ${t.id !== t.best && !(t.loss < .1) ? `<span class="better" data-card="${t.best}" title="先読みのピック">→ ${esc(cards[t.best].name)}</span>` : ''}${t.loss >= .1 ? `<i class="cost-bar" style="width:${Math.min(100, t.loss / 3 * 100)}%"></i>` : ''}</summary></details>`)).join('')}</div>`;
   };
-  $('#review').innerHTML = `
-    <h3>ピックの振り返り</h3>
-    <p>${judged.length}手のうち${close}手は、先読みと同じか、ほぼ同じ見込みのカードでした。数字は、そのカードを取ったときの見込みが、最もよい候補よりどれだけ低いか（ポイント）です。手番を押すと、パックのカードを比べられます。カード名は、マウスを重ねるか押すと、画像が出ます。</p>
-    <div class="rounds">${[0, 1, 2].map(round).join('')}</div>`;
+  $('#review').innerHTML = `${title}<div class="rounds">${[0, 1, 2].map(round).join('')}</div>`;
 }
 
-/** 手番のパックの、候補ごとの見込み */
+/** 手番のパックの、候補ごとの指標。見込みのよい順 */
 function candidates(turn) {
-  const rows = outlook(turn, 0);
-  return `<ol>${rows.map(([id, win, behind]) => `<li class="${id === state.picks[turn] ? 'mine' : ''}" data-card="${id}"><span>${esc(cards[id].name)}</span><span>${win.toFixed(1)}%</span><span>${behind ? signed(-behind) : ''}</span></li>`).join('')}</ol>`;
-}
-
-function paintCompare() {
-  const { ids, same, human, ai, best } = report;
-  const all = { mine: ['あなた', ids], same: ['同じカードの最善', same.deck], ai: ['先読み', ai?.deck], human: ['17Lands の利用者', human?.deck], best: ['最高デッキ', best?.deck] };
-  const chosen = all[tab][1], result = engine('score', chosen), points = new Map(result.points);
-  const list = curve(chosen.map(id => ({ card: cards[id] })));
-  $('#compare').innerHTML = `
-    <h3>デッキを見比べる</h3>
-    <div class="tabs" role="group" aria-label="デッキ">${Object.entries(all).map(([name, [label, deck]]) => `<button data-tab="${name}" aria-pressed="${name === tab}" ${deck ? '' : 'disabled'}>${label}</button>`).join('')}</div>
-    <p>推定勝率 <b>${result.win.toFixed(1)}%</b>。右の数字は、そのカードを1枚入れることで変わる勝率（ポイント）です。</p>
-    <div class="curve">${list.map(([name, group]) => {
-    const kinds = [...new Set(group.map(x => x.card))];
-    return `<div class="group ${group.length ? '' : 'none'}"><h4>${name} <span>${group.length}</span></h4>${kinds.map(card => {
-      const n = group.filter(x => x.card === card).length;
-      return `<div class="strip" ${frame(card)}><b>${n > 1 ? `${n} ` : ''}${esc(card.name)}</b><span class="cost">${symbols(card.cost)}${points.has(card.id) ? `<em>${signed(points.get(card.id))}</em>` : ''}</span></div>`;
-    }).join('')}</div>`;
-  }).join('')}</div>
-    <p class="buttons"><button class="main" id="next">別の卓で始める</button><button id="retry">同じ卓を最初から</button></p>`;
+  const rows = outlook(turn, 0), names = ['ai', 'win', 'rate'];
+  return `<table><tr><th></th>${names.map(name => `<th>${MARKS.find(([id]) => id === name)[1]}</th>`).join('')}</tr>${rows.map(([id]) => {
+    const card = cards[id], values = figures(card, turn, rows);
+    return `<tr class="${id === state.picks[turn] ? 'mine' : ''}" data-card="${id}"><td>${esc(card.name)}${id === humans[turn] ? ' <em>利用者</em>' : ''}</td>${names.map(name => `<td>${percent(name, values[name])}</td>`).join('')}</tr>`;
+  }).join('')}</table>`;
 }
 
 /** MTG Arena に貼り付けられるデッキリストをコピーする */
 async function copy() {
   const count = new Map();
-  for (const id of report.ids) count.set(id, (count.get(id) ?? 0) + 1);
+  for (const id of report.mine.deck) count.set(id, (count.get(id) ?? 0) + 1);
   const line = ([id, n]) => `${n} ${cards[id].name} (${cards[id].set.toUpperCase()}) ${cards[id].number}`;
   const text = ['デッキ', ...[...count].map(line)].join('\n');
   try {
     await navigator.clipboard.writeText(text);
-    $('#copied').textContent = 'コピーしました。MTG Arena のデッキの読み込みに使えます。';
+    $('#copied').textContent = 'コピーしました';
   } catch {
-    $('#copied').innerHTML = `コピーできませんでした。下のリストを選んでコピーしてください。<textarea readonly rows="8">${esc(text)}</textarea>`;
+    $('#copied').innerHTML = `コピーできませんでした<textarea readonly rows="8">${esc(text)}</textarea>`;
   }
 }
 
@@ -598,37 +546,37 @@ async function copy() {
 
 function start(table, keep) {
   $('#tables').open = false;
-  begin(table, keep);
+  begin(table, settings(keep));
   advance();
   scrollTo(0, 0);
 }
 
-const settings = () => ({ hint: state.hint, look: state.look });
-const another = () => start(Math.floor(Math.random() * tables), settings());
-
-function click(event) {
-  const { target } = event, button = target.closest('button');
+function click({ target, clientX }) {
+  const button = target.closest('button'), summary = target.closest('summary');
   if (!target.closest('#tables')) $('#tables').open = false;
-  // 手番を開くときは、候補を隠さないよう、カードを出さない
-  if (state?.view === 'score') spotlight(target.closest('summary, .peek') ? null : target, event.clientX);
-  if (!button || !state) return;
+  if (!state) return;
+  if (state.view === 'score') peek(target.closest('summary, #peek') ? null : cards[target.closest('[data-card]')?.dataset.card], clientX);
+  else if (selected !== null && !target.closest('.pack, #peek, .chips')) select(null);
+  if (summary) unfold(summary);
+  if (!button) return;
   const { dataset, id } = button;
   if (dataset.view) show(dataset.view);
-  else if (dataset.go) show(dataset.go);
-  else if (id === 'random' || id === 'next') another();
-  else if (id === 'again' || id === 'retry') start(state.table, settings());
+  else if (id === 'random' || id === 'next') start(Math.floor(Math.random() * tables), state);
+  else if (id === 'again') start(state.table, state);
   else if (id === 'undo') undo();
   else if (id === 'take') take(shown[selected]);
-  else if (button.closest('.pack')) {
+  else if (dataset.mark) {
+    state.marks = settings({ marks: state.marks.includes(dataset.mark) ? state.marks.filter(name => name !== dataset.mark) : [...state.marks, dataset.mark] }).marks;
+    button.setAttribute('aria-pressed', state.marks.includes(dataset.mark));
+    save();
+    paintMarks();
+  } else if (button.closest('.pack')) {
     const i = +dataset.i;
     if (i === selected) take(shown[i]);
-    else select(i);
-  } else if (button.closest('#deck .curve')) {
+    else select(i, clientX);
+  } else if (button.closest('#deck .curve') && dataset.i) {
     const i = +dataset.i;
     state.main = state.main.includes(i) ? state.main.filter(x => x !== i) : [...state.main, i].sort((a, b) => a - b);
-    render();
-  } else if (dataset.look) {
-    state.look = { ...state.look, [state.view]: dataset.look };
     render();
   } else if (dataset.color) {
     toggleColor(dataset.color, button.getAttribute('aria-pressed') !== 'true');
@@ -638,53 +586,44 @@ function click(event) {
     lands[dataset.land] += +dataset.step;
     state.lands = lands;
     render();
+  } else if (id === 'landsAuto') {
+    state.lands = null;
+    render();
+  } else if (id === 'pictures') {
+    state.pictures = !state.pictures;
+    render();
   } else if (id === 'auto') {
     const ok = autoBuild();
     render();
-    $('#message').textContent = ok ? '取ったカードで最も推定勝率の高い組み方にしました。' : '取ったカードでは、条件に合う1〜2色のデッキを自動で組めません。';
-  } else if (id === 'clear') {
-    state.main = [];
-    render();
+    if (!ok) $('#message').textContent = '自動では組めません';
   } else if (id === 'submit') show('score');
   else if (id === 'apply') {
     autoBuild();
     show('score');
   } else if (id === 'copy') copy();
-  else if (dataset.tab) {
-    tab = dataset.tab;
-    paintCompare();
-  }
   refocus(button);
 }
 
-/** 描き直しで消えた部品と同じものに、フォーカスを戻す。なければパックの先頭のカード */
+/** 描き直しで消えた部品と同じものに、フォーカスを戻す。なければパックの先頭のカードか、見出し */
 function refocus(old) {
   if (old.isConnected || document.activeElement !== document.body) return;
   const same = old.id ? `#${old.id}` : Object.entries(old.dataset).map(([k, v]) => `[data-${k}="${v}"]`).join('');
-  ($(`section:not([hidden]) ${same}:not(:disabled)`) ?? $('section:not([hidden]) .pack button'))?.focus({ preventScroll: true });
+  const find = part => $(`section:not([hidden]) ${part}`);
+  (find(`${same}:not(:disabled)`) ?? find('.pack button') ?? find('h2'))?.focus({ preventScroll: true });
 }
 
-function change({ target }) {
-  if (target.id === 'hint') state.hint = target.checked;
-  else if (target.id === 'landsAuto') state.lands = target.checked ? null : deck().lands;
-  else return;
-  render();
-  refocus(target);
-}
-
-/** 採点の画面で、カードを大きく見せる。広い画面では、押したかマウスを重ねた位置 x と反対の側に出す。カードでないところなら閉じる */
-function spotlight(target, x) {
-  $('#score .peek').classList.toggle('left', x > innerWidth / 2);
-  peek(cards[target?.closest('[data-card]')?.dataset.card]);
-}
-
-/** マウスを重ねたカードを、大きく見せる */
+/** マウスを重ねたカードを、大きく見せる。カードの間のすき間では、そのままにする */
 function hover({ target, pointerType, clientX }) {
-  if (pointerType !== 'mouse' || !state || !wide() || target.closest('.peek')) return;
-  const item = target.closest('[data-card]');
-  if (state.view === 'score') spotlight(target, clientX);
-  else if (item) peek(cards[item.dataset.card], item.matches('.pack [aria-pressed="true"]'));
-  else if (state.view === 'draft') peek(shown[selected], true);
+  if (pointerType !== 'mouse' || !state || !wide() || target.closest('#peek') || target.matches('.pack, .group')) return;
+  peek(cards[target.closest('[data-card]')?.dataset.card], clientX);
+}
+
+/** 採点の画面で、押した見出しの中身を作る。開け閉めは、このあとブラウザがする */
+function unfold({ dataset: { deck: name }, parentElement: box }) {
+  if (box.matches('.turn') && !$('table', box)) box.insertAdjacentHTML('beforeend', candidates(+box.dataset.turn));
+  if (!name) return;
+  report.open[box.open ? 'delete' : 'add'](name);
+  if (!$('.contents', box)) box.insertAdjacentHTML('beforeend', contents(name));
 }
 
 const wanted = () => {
@@ -717,7 +656,7 @@ async function boot(hot) {
     basics = COLORS.map(([c]) => cards.findIndex(card => card.kind === 'basic' && card.colors === c));
   } catch (error) {
     console.error(error);
-    $('#loading').textContent = `読み込めませんでした。通信を確かめて、ページを読み込み直してください（${error.message}）。`;
+    $('#loading').textContent = `読み込めませんでした。ページを開き直してください。（${error.message}）`;
     return;
   }
   let saved = hot?.table >= 0 ? hot : null;
@@ -730,25 +669,25 @@ async function boot(hot) {
     begin(old.table, old);
     render();
   } else {
-    start(number ?? Math.floor(Math.random() * tables), old ? { hint: old.hint, look: old.look } : {});
+    start(number ?? Math.floor(Math.random() * tables), old ?? {});
   }
   document.addEventListener('click', click);
-  document.addEventListener('change', change);
   document.addEventListener('pointerover', hover);
   document.addEventListener('error', ({ target }) => { if (target.matches?.('.card img')) target.remove(); }, true);
-  document.addEventListener('keydown', ({ key }) => { if (key === 'Escape') $('#tables').open = false; });
+  document.addEventListener('keydown', ({ key }) => {
+    if (key !== 'Escape') return;
+    $('#tables').open = false;
+    if (selected !== null) select(null);
+    else peek();
+  });
   $('#choose').addEventListener('submit', event => {
     event.preventDefault();
-    start(+$('#number').value, settings());
+    start(+$('#number').value, state);
     $('#number').value = '';
   });
-  // 手番のパックは、開いたときに作る
-  document.addEventListener('toggle', ({ target }) => {
-    if (target.matches?.('details.turn') && target.open && !$('ol', target)) target.insertAdjacentHTML('beforeend', candidates(+target.dataset.turn));
-  }, true);
   addEventListener('hashchange', () => {
     const next = wanted();
-    if (next !== null && next !== state.table) start(next, settings());
+    if (next !== null && next !== state.table) start(next, state);
   });
 }
 
