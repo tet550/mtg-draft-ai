@@ -40,20 +40,22 @@ def build_engine(tables, out):
 
 
 def winrates(cards):
-    """カードを初手か通常のドローで引いた試合の勝率（%）。17Lands の GIH WR と同じ数え方で、2枚引けば2回と数える。並びはカードID。
+    """カードを初手か通常のドローで引いた試合の勝率と、全試合の平均との差（ポイント）。並びはカードID。
 
-    基本土地と、引いた枚数が足りないカードは None。
+    17Lands の GIH WR と同じ数え方で、2枚引けば2回と数える。基本土地と、引いた枚数が足りないカードは None。
     """
-    drawn, won = Counter(), Counter()
+    games, drawn, won = Counter(), Counter(), Counter()
     with gzip.open(DATA / "games.csv.gz", "rt", encoding="utf8", newline="") as f:
         for row in csv.DictReader(f):
+            games[row["won"]] += 1
             seen = f'{row["hand"]} {row["drawn"]}'.split()
             drawn.update(seen)
             if row["won"] == "1":
                 won.update(seen)
+    average = games["1"] / games.total()
     keys = [str(card["id"]) for card in cards]
     known = [drawn[k] >= MIN_DRAWN and "Basic" not in card["type_line"] for k, card in zip(keys, cards)]
-    return [round(100 * won[k] / drawn[k], 1) if ok else None for k, ok in zip(keys, known)]
+    return [round(100 * (won[k] / drawn[k] - average), 1) if ok else None for k, ok in zip(keys, known)]
 
 
 def pick_rates():

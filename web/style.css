@@ -22,11 +22,10 @@ body {
 }
 .wide { max-width: 1480px; margin-inline: auto; padding-inline: clamp(16px, 3vw, 40px); }
 .numerals { font-family: Michroma, "IBM Plex Sans JP", sans-serif; }
-h1, h2, h3, h4, p { margin: 0; }
-h2 { font-size: 24px; line-height: 1.25; }
-h3 { font-size: 19px; line-height: 1.35; }
-h4 { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); }
-h2:focus { outline: 0; }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 19px; line-height: 1.35; }
+h3 { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); }
+section:focus { outline: 0; }
 .card b, .strip b, .parts b { word-break: auto-phrase; text-wrap: balance; }
 a { color: inherit; }
 .off { color: var(--red); }
@@ -53,7 +52,7 @@ header {
     var(--panel);
 }
 header::after { content: ""; display: block; height: 10px; background: linear-gradient(var(--red) 6px, #0000 6px 8px, var(--red) 8px); }
-header .wide { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 32px; align-items: center; padding-block: 12px 14px; }
+header .wide { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; padding-block: 12px; }
 #tables { position: relative; }
 #tables summary { display: grid; grid-template-columns: auto auto; gap: 0 12px; align-items: center; }
 h1 { grid-column: 1 / -1; font-size: 14px; line-height: 1.4; }
@@ -67,7 +66,7 @@ h1 { grid-column: 1 / -1; font-size: 14px; line-height: 1.4; }
 #choose { display: flex; gap: 8px; }
 #choose input { width: 100%; min-height: 44px; padding: 0 10px; background: var(--hull); border: 1.5px solid var(--line); border-radius: 8px; }
 #choose button { flex: none; }
-#windows { display: flex; gap: 4px; }
+#windows { display: flex; gap: 4px; width: 100%; }
 #windows i { flex: 1; height: 9px; border-radius: 4px; border: 1.5px solid var(--line); }
 #windows i:nth-child(14n + 15) { margin-inline-start: 10px; }
 #windows .lit { background: var(--lit); border-color: light-dark(#a8780a, #0000); }
@@ -76,13 +75,14 @@ nav { display: flex; }
 nav button { border-radius: 0; margin-inline-start: -1.5px; white-space: nowrap; }
 nav button:first-child { border-radius: 8px 0 0 8px; }
 nav button:last-child { border-radius: 0 8px 8px 0; }
+#tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-height: 44px; margin-inline-start: auto; scroll-margin-block-start: 20px; }
 
 main { padding-block: 20px 48px; min-height: 70vh; }
 section { display: grid; gap: 16px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .colors { display: flex; flex-wrap: wrap; gap: 8px; }
 /* 入り切りするボタン。船窓と同じ明かりがつく */
-.toggle { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; padding-inline: 12px; font-size: 15px; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; padding-inline: 12px; }
 .toggle::before { content: ""; width: 16px; height: 9px; border-radius: 4px; border: 1.5px solid var(--line); }
 .toggle[aria-pressed=true]::before { background: var(--lit); border-color: light-dark(#a8780a, #0000); }
 .toggle[aria-pressed=false] { color: var(--dim); }
@@ -165,11 +165,11 @@ section { display: grid; gap: 16px; }
 
 /* デッキ作成 */
 .group { display: grid; gap: 4px; align-content: start; }
-.group h4 { border-block-end: 1.5px solid var(--line); }
+.group h3 { border-block-end: 1.5px solid var(--line); }
 /* 画像のときは、マナ総量ごとの組を横へ続ける。--n は組の枚数 */
 .curve.image { display: flex; flex-wrap: wrap; gap: 14px 8px; }
 .image .group { flex: 0 1 calc(var(--n) * 126px - 8px); grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
-.image :is(h4, .lands) { grid-column: 1 / -1; }
+.image :is(h3, .lands) { grid-column: 1 / -1; }
 .image .group:has(.lands) { flex-basis: 100%; }
 .image .none { display: none; }
 .rest .strip { opacity: .82; }
@@ -191,9 +191,8 @@ section { display: grid; gap: 16px; }
 
 /* 採点 */
 #score { gap: 40px; }
-.verdict { display: flex; justify-content: space-between; align-items: end; gap: 16px; }
-.verdict h2 { font-size: 17px; }
-.verdict h2 b { display: block; font-size: clamp(52px, 9vw, 92px); font-weight: 400; line-height: 1.05; color: var(--red); white-space: nowrap; }
+.verdict { font-size: 17px; }
+.verdict b { display: block; font-size: clamp(52px, 9vw, 92px); font-weight: 400; line-height: 1.05; color: var(--red); white-space: nowrap; }
 .verdict small { font-size: .5em; }
 .odd { font-size: 14px; }
 .scale { margin-block-start: 16px; padding: 14px 24px 10px; background: var(--panel); border-radius: 14px; }
@@ -228,7 +227,7 @@ textarea { display: block; width: 100%; margin-block-start: 8px; padding: 10px; 
 
 #review { display: grid; gap: 14px; }
 .rounds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; }
-.rounds h4 { padding-block-end: 4px; border-block-end: 2px solid var(--ink); color: var(--ink); }
+.rounds h3 { padding-block-end: 4px; border-block-end: 2px solid var(--ink); color: var(--ink); }
 .turn { border-block-end: 1px solid var(--line); }
 .turn summary, p.turn { display: grid; grid-template-columns: 24px minmax(0, 1fr) 3em; gap: 2px 8px; align-items: center; min-height: 44px; padding-block: 5px; }
 .no { font-size: 13px; color: var(--dim); }
@@ -261,21 +260,23 @@ footer { padding-block: 20px 28px; font-size: 12px; color: var(--dim); border-bl
   .take { display: none; }
 }
 @media (max-width: 700px) {
-  h2 { font-size: 21px; }
-  header .wide { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding-block: 8px 10px; }
+  header .wide { justify-content: space-between; gap: 8px; padding-block: 8px 10px; }
   h1 { font-size: 12px; }
   #tables summary { gap: 0 8px; }
   #registry { font-size: clamp(15px, 4.2vw, 21px); }
   nav button { padding-inline: 10px; font-size: 14px; }
-  #windows { order: 1; width: 100%; gap: 2px; }
+  #tools { width: 100%; gap: 6px; scroll-margin-block-start: 8px; }
+  #tools > :last-child { margin-inline-start: auto; }
+  #tools button { padding-inline: clamp(5px, 1.7vw, 12px); font-size: clamp(13px, 3.6vw, 15px); }
+  #tools .toggle { gap: 5px; }
+  .toggle::before { width: 12px; }
+  .colors { gap: 3px; }
+  #tools .colors button { padding-inline: 4px; }
+  .colors .pip { width: 22px; height: 22px; }
+  #windows { gap: 2px; }
   #windows i { height: 7px; border-radius: 3px; }
   #windows i:nth-child(14n + 15) { margin-inline-start: 6px; }
   main { padding-block-start: 14px; }
-  .bar { gap: 8px; }
-  .bar h2 { margin-inline-end: auto; font-size: clamp(16px, 4.8vw, 21px); }
-  .bar button { padding-inline: 8px; font-size: clamp(13px, 3.6vw, 15px); }
-  .toggle { gap: 6px; margin-inline-start: 0; }
-  .toggle::before { width: 12px; }
   .image .group { flex-basis: calc(var(--n) * 116px - 8px); grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
   .tally { padding: 8px 10px 8px 14px; }
   .facts { order: 1; width: 100%; font-size: 13px; }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TRKドラフト採点</title>
-<meta name="claude:search" content="マジック：ザ・ギャザリングのスター・トレック（TRK）で、1人でブースタードラフトを練習するページ。17Lands の実際のパックから42枚を取り、40枚のデッキを組むと、推定勝率で採点し、手番ごとのピックを振り返れる。宇宙艦の船体を模した画面に日本語版のカードの画像を並べ、AI予想、17Lands の勝率、ピック率と、利用者が取ったカードや理論最善デッキに入るカードの印を重ねて見せる。ドラフトシミュレーター、デッキ評価、ピックの練習。">
+<meta name="claude:search" content="マジック：ザ・ギャザリングのスター・トレック（TRK）で、1人でブースタードラフトを練習するページ。17Lands の実際のパックから42枚を取り、40枚のデッキを組むと、推定勝率で採点し、手番ごとのピックを振り返れる。宇宙艦の船体を模した画面に日本語版のカードの画像を並べ、AI予想、17Lands の勝率（平均との差）、ピック率と、利用者や理論最善デッキがその手番で取るカードの印を重ねて見せる。ドラフトシミュレーター、デッキ評価、ピックの練習。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;600;700&amp;family=Michroma&amp;display=swap">
@@ -33,20 +33,21 @@
         <form id="choose"><input id="number" type="number" inputmode="numeric" min="0" step="1" required aria-label="卓の番号" placeholder="番号"><button>開く</button></form>
       </div>
     </details>
-    <div id="windows" role="img" aria-label=""></div>
     <nav aria-label="手順">
       <button data-view="draft">ドラフト</button>
       <button data-view="deck">デッキ</button>
       <button data-view="score">採点</button>
     </nav>
+    <div id="tools"></div>
+    <div id="windows" role="img" aria-label=""></div>
   </div>
 </header>
 
 <main class="wide">
   <p id="loading" role="status">読み込み中 <span id="bytes"></span></p>
-  <section id="draft" hidden></section>
-  <section id="deck" hidden></section>
-  <section id="score" hidden></section>
+  <section id="draft" aria-label="ドラフト" tabindex="-1" hidden></section>
+  <section id="deck" aria-label="デッキ" tabindex="-1" hidden></section>
+  <section id="score" aria-label="採点" tabindex="-1" hidden></section>
 </main>
 <div id="peek"></div>
 

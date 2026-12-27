@@ -9,7 +9,8 @@
 //! | `pack 卓 ピック…` | 今の手番のパックのカードID |
 //! | `picks 卓` | 17Lands の利用者のピック42枚 |
 //! | `outlook 卓 ピック…` | 今のパックの候補ごとの [カードID, 見込み, 最もよい候補との差]。よい順 |
-//! | `human 卓`、`best 卓` | 17Lands の利用者のカードで組めるデッキと、最高デッキの、`deck` と `win`（組めなければ null） |
+//! | `human 卓` | 17Lands の利用者のカードで組める最も推定勝率の高いデッキの `deck` と `win`（組めなければ null） |
+//! | `best 卓` | 最高デッキの `deck` と `win`、手番ごとの、デッキに入れるために取るカード `picks`（ない手番は -1） |
 //! | `deck カード…` | 取ったカードで組める最も推定勝率の高いデッキの `deck` と `win`（組めなければ null） |
 //! | `lands 枚数 カード…` | 基本土地の色ごとの枚数（白、青、黒、赤、緑の順） |
 //! | `score カード…` | 40枚のデッキの推定勝率 `win`、平均勝率 `average`、内訳 `parts`、カードの点数 `points` |
@@ -76,7 +77,18 @@ fn answer(text: &str) -> Result<String, String> {
         "human" => Ok(built(&table(first()?.0)?.picks)),
         "best" => {
             let best = solve(table(first()?.0)?)?;
-            Ok(result(Some((best.deck, best.win))))
+            let picks: Vec<i64> = best
+                .picks
+                .iter()
+                .zip(&best.planned)
+                .map(|(card, &planned)| card.filter(|_| planned).map_or(-1, i64::from))
+                .collect();
+            Ok(format!(
+                "{{\"deck\":{},\"win\":{:.4},\"picks\":{}}}",
+                list(&best.deck),
+                best.win,
+                list(&picks)
+            ))
         }
         "deck" => Ok(built(&cards(&values)?)),
         "lands" => {
