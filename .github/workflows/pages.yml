@@ -1,0 +1,35 @@
+# ドラフトのサイトを組み立てて、GitHub Pages に公開する。準備と使い方は docs/web.md を参照
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: pages
+        uses: actions/configure-pages@v6
+      - run: rustup target add wasm32-unknown-unknown
+      - run: python3 scripts/build_web.py --address "${{ steps.pages.outputs.base_url }}"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/web
+      - id: deployment
+        uses: actions/deploy-pages@v5

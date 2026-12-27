@@ -141,6 +141,16 @@ def deck_spread(cards, model):
     return {"from": low * STEP, "step": STEP, "counts": [counts[k] for k in range(low, high + 1)]}
 
 
+def address_tags(address, artifact):
+    """ページが公開されるアドレスを伝えるタグ。シェアのリンクと、SNS でリンクに付く画像（web/card.png）の場所になる。"""
+    if artifact:  # アーティファクトの中のファイルには、外から開けるアドレスがない
+        return [f'<link rel="canonical" href="{html.escape(address)}">']
+    folder = html.escape(address.rstrip("/") + "/")
+    return [f'<link rel="canonical" href="{folder}">',
+            f'<meta property="og:url" content="{folder}">',
+            f'<meta property="og:image" content="{folder}card.png">']
+
+
 def main():
     parser = argparse.ArgumentParser(description="ドラフトのサイトを組み立てる")
     parser.add_argument("--out", type=Path, default=ROOT / "target" / "web", help="出力先のフォルダー（既定は target/web）")
@@ -151,8 +161,7 @@ def main():
                         help="カードの画像も入れるが、英語版は claude.ai のアーティファクトに追加した画像を使う。"
                              "FILE は、追加した画像の一覧（list_assets の結果の JSON）")
     parser.add_argument("--address", metavar="URL",
-                        help="シェアのリンクに使う、ページのアドレス。claude.ai のアーティファクトのように、"
-                             "ページの中からは自分のアドレスが分からない場所に置くときに使う")
+                        help="ページを公開するアドレス。シェアのリンクと、SNS でリンクに付く画像の場所に使う")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     cards, _, model = deck_winrate.load_model()
@@ -167,10 +176,13 @@ def main():
     (args.out / "decks.json").write_text(json.dumps(deck_spread(cards, model)) + "\n", encoding="utf8")
     for path in sorted((ROOT / "web").iterdir()):
         shutil.copyfile(path, args.out / path.name)
+    page = args.out / "index.html"
+    text = page.read_text(encoding="utf8")
+    if args.assets:  # アーティファクトの説明は、claude:search に書く決まり
+        text = text.replace('name="description" property="og:description"', 'name="claude:search"')
     if args.address:
-        page = args.out / "index.html"
-        link = f'<link rel="canonical" href="{html.escape(args.address)}">'
-        page.write_text(page.read_text(encoding="utf8").replace("</head>", f"{link}\n</head>"), encoding="utf8")
+        text = text.replace("</head>", "\n".join([*address_tags(args.address, args.assets), "</head>"]))
+    page.write_text(text, encoding="utf8")
     for path in sorted(args.out.iterdir()):
         size = sum(file.stat().st_size for file in (path.iterdir() if path.is_dir() else [path]))
         print(f"{size / 1000:8.1f} KB  {path}")

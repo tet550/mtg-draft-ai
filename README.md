@@ -61,7 +61,7 @@ python3 scripts/build_web.py
 python3 -m http.server -d target/web
 ```
 
-画面の使い方、仕組み、コマンドとの違いは [ドラフトのサイトの使い方](docs/web.md) にまとめています。
+main が変わるたびに、[GitHub Pages に公開](docs/web.md#github-pages-で公開する)します。画面の使い方、仕組み、コマンドとの違いは [ドラフトのサイトの使い方](docs/web.md) にまとめています。
 
 ## データ取得
 

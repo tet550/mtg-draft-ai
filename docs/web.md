@@ -2,7 +2,7 @@
 
 ブラウザで1人で TRK の8人ドラフトをして、40枚のデッキを組み、推定勝率で採点するサイトです。17Lands の実際のパックから42枚を取り、同じパックを取った17Lands の利用者、AI予想、理論最善デッキと比べられます。結果は[リンクでシェア](#結果のシェア)できます。点数は[デッキ評価関数](deck_winrate.md)で付けます。画面とカードは、[日本語と英語](#日本語と英語)を切り替えられます。
 
-計算はすべてブラウザの中で行うので、サーバーのプログラムは要りません。
+計算はすべてブラウザの中で行うので、サーバーのプログラムは要りません。[GitHub Pages で公開](#github-pages-で公開する)できます。
 
 ## 組み立てて開く
 
@@ -17,10 +17,22 @@ python3 scripts/build_web.py
 python3 -m http.server -d target/web
 ```
 
-- できるのは静的なファイル9個（合計約3MB）だけなので、どの Web サーバーにも置けます。ファイルの `index.html` を直接開くと、ブラウザの制限で動きません。
+- できるのは静的なファイル11個（合計約3MB）だけなので、どの Web サーバーにも置けます。ファイルの `index.html` を直接開くと、ブラウザの制限で動きません。
 - `--out フォルダー` で出力先を、`--tables N` で入れる[卓の数](#入れる卓の数)を変えられます。
 - `--images` を付けると、[カードの画像](#カードの画像)もファイルとして入れます。claude.ai のアーティファクトに置くときは `--assets` を使います。
-- 公開するときは、ページの下にある出典と、非公式のファンコンテンツであることの表示を残してください。
+
+## GitHub Pages で公開する
+
+main が変わるたびに、`.github/workflows/pages.yml` がサイトを組み立てて公開します。アドレスは https://tet550.github.io/mtg-draft-ai/ です。
+
+初めに1回だけ、リポジトリの [Settings → Pages](https://github.com/tet550/mtg-draft-ai/settings/pages) で、「Source」を「GitHub Actions」にしてください。
+
+- リポジトリが非公開のままだと、[GitHub Pro などの有料プラン](https://docs.github.com/en/get-started/learning-about-github/githubs-plans)が必要です。無料プランで使うには、リポジトリも公開します。
+- どちらの場合も、サイトはインターネットの誰でも見られます。
+- main を変えずに公開し直すときは、リポジトリの Actions で「GitHub Pages」を選び、「Run workflow」を押します。
+- 公開し直してから10分ほどは、前の版が表示されることがあります。
+- SNS に貼ったリンクには、`web/card.png` の画像と、`web/index.html` の `og:title` と `og:description` の文が付きます。画像の場所には公開するアドレスが要るので、組み立てるときに `--address` で渡しています。
+- ページの下にある出典と、非公式のファンコンテンツであることの表示は、残してください。
 
 ## 画面
 
