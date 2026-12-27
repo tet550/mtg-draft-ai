@@ -5,12 +5,16 @@ const TURNS = 42, PACK = 14, DECK = 40;
 const LANDS = [14, 19]; // 採点するデッキの土地の枚数。実際のデッキのほぼすべてが入り、外れると計算式が当てにならない
 const COLORS = [['W', '白', '平地'], ['U', '青', '島'], ['B', '黒', '沼'], ['R', '赤', '山'], ['G', '緑', '森']];
 const RARITIES = ['mythic', 'rare', 'uncommon', 'common'];
-/** カードに重ねる指標。名前、見出し、マウスを重ねたときの説明。human は印で、ほかは % の値 */
-const MARKS = [
-  ['ai', '先読み', '取ったあとに仕上がるデッキの推定勝率'],
+/** カードに重ねる値（%）。名前、見出し、説明。AI予想は docs/pick.md の先読みのこと */
+const FIGURES = [
+  ['ai', 'AI予想', '取ったあとに仕上がるデッキの推定勝率'],
   ['win', '勝率', '17Lands で、カードを引いた試合の勝率'],
   ['rate', 'ピック率', '17Lands の利用者が、この手番で取った割合'],
-  ['human', '利用者のピック', '17Lands の利用者が、この卓で取ったカード'],
+];
+/** カードに付ける印。名前、見出し、説明、表の中での見出し。理論最善デッキは docs/best_deck.md の最高デッキのこと */
+const TAGS = [
+  ['human', '利用者のピック', '17Lands の利用者が、この卓で取ったカード', '利用者'],
+  ['best', '理論最善デッキ採用', 'この卓で組める、推定勝率が最も高いデッキに入るカード', '理論最善'],
 ];
 const SAVE = 'trk-draft';
 
@@ -21,7 +25,7 @@ const sum = values => values.reduce((a, b) => a + b, 0);
 
 let engine, worker, cards, decks, tables, basics;
 /** 卓、手番順のピック（取れるカードがない手番は -1）、画面。main はデッキに入れるピックの位置、lands は基本土地の枚数（自動なら null）、
-    marks は見る指標の名前、pictures はデッキの画面のカードを画像にするか */
+    info はカードに値と印を重ねるか、pictures はデッキの画面のカードを画像にするか */
 let state;
 let humans; // 17Lands の利用者のピック42枚
 let shown = []; // 今のパックのカード（画面の並び）
@@ -63,7 +67,7 @@ function finished({ data }) {
 /** 手番 turn のパックの、候補ごとの見込み（よい順）。まだなら undefined */
 const outlook = (turn, priority) => ask(priority, 'outlook', state.table, state.picks.slice(0, turn));
 
-/** 先読みのデッキ。見込みが最もよいカードを、手番ごとに取り続ける。見込みを1手ずつ頼み、終わるまでは undefined */
+/** AI予想のデッキ。見込みが最もよいカードを、手番ごとに取り続ける。見込みを1手ずつ頼み、終わるまでは undefined */
 function lookahead() {
   const picks = [];
   while (picks.length < TURNS) {
@@ -119,11 +123,18 @@ const image = card => `<img src="${esc(card.image)}" alt="">`;
 const tile = (card, i, over = '') => `<button class="scan" data-i="${i}" ${frame(card)}><span class="card">${face(card, true)}${image(card)}${over}</span></button>`;
 const tag = (card, i) => `<button class="strip" data-i="${i}" ${frame(card)}>${strip(card)}</button>`;
 
-/** 手番 turn のパックのカードの指標。rows は候補ごとの見込みで、計算中なら undefined。値のないものは null */
+/** 手番 turn のパックのカードの値。rows は候補ごとの見込みで、計算中なら undefined。値のないものは null */
 const figures = (card, turn, rows) => ({
   ai: rows && (rows.find(([id]) => id === card.id)?.[1] ?? null), win: card.win, rate: card.rates[turn % PACK],
 });
 const percent = (name, value) => (value === undefined ? '…' : value === null ? '—' : `${name === 'rate' ? value : value.toFixed(1)}<small>%</small>`);
+
+/** 手番 turn のパックのカードに付く印。理論最善デッキ採用は、それまでに取った枚数で足りているカードには付けない */
+function tags(card, turn) {
+  const count = ids => ids.filter(id => id === card.id).length, best = ask(0, 'best', state.table)?.deck ?? [];
+  const fits = { human: card.id === humans[turn], best: card.kind !== 'basic' && count(best) > count(state.picks.slice(0, turn)) };
+  return TAGS.filter(([name]) => fits[name]);
+}
 
 const rank = card => [card.kind === 'basic', RARITIES.indexOf(card.rarity), card.colors.length !== 1,
   'WUBRG'.indexOf(card.colors[0]), card.kind === 'land', card.mv, card.id];
@@ -165,10 +176,8 @@ function save() {
   try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch { /* 保存できない環境でも、そのまま使える */ }
 }
 
-/** 卓を替えても残す設定。初めは、指標をすべて見せる */
-const settings = ({ marks, pictures } = {}) => ({
-  marks: MARKS.map(([name]) => name).filter(name => !Array.isArray(marks) || marks.includes(name)), pictures: !!pictures,
-});
+/** 卓を替えても残す設定。初めは、カードに情報を重ねる */
+const settings = ({ info = true, pictures = false } = {}) => ({ info: !!info, pictures: !!pictures });
 
 function begin(table, keep) {
   jobs.clear();
@@ -346,13 +355,12 @@ function renderDraft() {
     <div class="bar">
       <h2 tabindex="-1">${on ? `${Math.floor(turn / PACK) + 1}パック目 ${turn % PACK + 1}手目` : 'ドラフト完了'}</h2>
       ${turn ? '<button id="undo">1手戻す</button>' : ''}
-      ${on ? `<div class="chips" role="group" aria-label="カードに重ねる指標">${MARKS.map(([name, label, about]) =>
-    `<button data-mark="${name}" title="${about}" aria-pressed="${state.marks.includes(name)}">${label}</button>`).join('')}</div>` : ''}
+      ${on ? `<button class="toggle" id="info" title="${[...FIGURES, ...TAGS].map(([, label, about]) => `${label}: ${about}`).join('\n')}" aria-pressed="${state.info}">情報表示</button>` : ''}
     </div>
     ${on ? `<div class="pack ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">${shown.map((card, i) => tile(card, i, '<span class="take">取る</span><span class="marks"></span>')).join('')}</div>` : ''}
     ${turn ? `<div class="bar"><h3>取ったカード</h3><p class="counts">${counts.map(([c, n]) => `<span>${symbol(`{${c}}`)}${n}</span>`).join('')}</p></div>
       ${columns(taken(), ({ card }) => `<div class="strip" ${frame(card)}>${strip(card)}</div>`)}` : ''}`;
-  if (on) outlook(turn, 1); // 先読みを見せていなくても、振り返りで使う
+  if (on) outlook(turn, 1); // 情報を重ねていなくても、振り返りで使う
   paintMarks();
   if (turn + 1 < TURNS) preload();
 }
@@ -363,19 +371,16 @@ function preload() {
     .map(id => Object.assign(new Image(), { fetchPriority: 'low', src: cards[id].image }));
 }
 
-/** パックの札に、選んでいる印と指標を付ける。指標ごとに、パックの中で最も高い値を目立たせる */
+/** パックの札に、選んでいる印と情報を付ける。値は、パックの中で最も高いものを目立たせる */
 function paintMarks() {
   if (!shown.length) return;
-  const turn = state.picks.length, on = name => state.marks.includes(name), rows = on('ai') ? outlook(turn, 0) : undefined;
-  const values = shown.map(card => figures(card, turn, rows));
-  const high = Object.fromEntries(MARKS.map(([name]) => [name, Math.max(...values.map(v => v[name] ?? -1))]));
-  const human = on('human') ? shown.findIndex(card => card.id === humans[turn]) : -1;
+  const turn = state.picks.length, rows = state.info ? outlook(turn, 0) : undefined, values = shown.map(card => figures(card, turn, rows));
+  const high = Object.fromEntries(FIGURES.map(([name]) => [name, Math.max(...values.map(v => v[name] ?? -1))]));
   for (const button of document.querySelectorAll('.pack button')) {
-    const i = +button.dataset.i;
+    const i = +button.dataset.i, card = shown[i];
     button.setAttribute('aria-pressed', i === selected);
-    $('.marks', button).innerHTML = MARKS.map(([name, label]) => (!on(name) ? '' : name !== 'human'
-      ? `<span class="${values[i][name] === high[name] ? 'high' : ''}">${label}<b>${percent(name, values[i][name])}</b></span>`
-      : i === human ? `<em>${label}</em>` : '')).join('');
+    $('.marks', button).innerHTML = state.info ? tags(card, turn).map(([name, label]) => `<em class="${name}">${label}</em>`).join('')
+      + FIGURES.map(([name, label]) => `<span class="${values[i][name] === high[name] ? 'high' : ''}">${label}<b>${percent(name, values[i][name])}</b></span>`).join('') : '';
   }
 }
 
@@ -408,7 +413,7 @@ function renderDeck() {
       <div class="colors" role="group" aria-label="色ごとに出し入れ">${COLORS.map(([c, name]) =>
     `<button data-color="${c}" aria-label="${name}" aria-pressed="${colors.includes(c)}">${symbol(`{${c}}`)}</button>`).join('')}</div>
       <button id="auto">自動で組む</button>
-      <div class="chips"><button id="pictures" aria-pressed="${pictures}">画像</button></div>
+      <button class="toggle" id="pictures" aria-pressed="${pictures}">画像</button>
     </div>
     <p id="message" role="status"></p>
     ${columns(now.list, piece, pictures ? 'image' : '', now.lands)}
@@ -455,7 +460,7 @@ function paintScore() {
 
 function paintResult() {
   const { mine, same, human, ai, best, open } = report, odd = unusual(mine.deck);
-  const rows = [['best', '最高デッキ', best], ['ai', '先読み', ai], ['same', '同じカードの最善', same], ['mine', 'あなた', mine], ['human', '17Lands の利用者', human]]
+  const rows = [['best', '理論最善デッキ', best], ['ai', 'AI予想', ai], ['same', '同じカードの最善', same], ['mine', 'あなた', mine], ['human', '17Lands の利用者', human]]
     .sort((a, b) => (b[2]?.win ?? 0) - (a[2]?.win ?? 0));
   const wins = rows.map(r => r[2]?.win).filter(Boolean);
   const low = Math.min(44, Math.floor(Math.min(...wins)) - 1), high = Math.max(72, Math.ceil(Math.max(...wins)) + 1);
@@ -514,17 +519,17 @@ function paintReview() {
     return `<div><h4>${r + 1}パック目 <span>${signed(-sum(list.map(t => t.loss ?? 0)))}</span></h4>${list.map(t => (t.id < 0 ? `<p class="turn">${no(t)}—</p>`
       : `<details class="turn" data-turn="${t.turn}"><summary>${no(t)}<span class="strip" ${frame(cards[t.id])}><b>${esc(cards[t.id].name)}</b></span>
         <span class="loss ${t.loss >= .1 ? '' : 'close'}">${t.loss === null ? '—' : t.loss < .1 ? '±0.0' : signed(-t.loss)}</span>
-        ${t.id !== t.best && !(t.loss < .1) ? `<span class="better" data-card="${t.best}" title="先読みのピック">→ ${esc(cards[t.best].name)}</span>` : ''}${t.loss >= .1 ? `<i class="cost-bar" style="width:${Math.min(100, t.loss / 3 * 100)}%"></i>` : ''}</summary></details>`)).join('')}</div>`;
+        ${t.id !== t.best && !(t.loss < .1) ? `<span class="better" data-card="${t.best}" title="AI予想のピック">→ ${esc(cards[t.best].name)}</span>` : ''}${t.loss >= .1 ? `<i class="cost-bar" style="width:${Math.min(100, t.loss / 3 * 100)}%"></i>` : ''}</summary></details>`)).join('')}</div>`;
   };
   $('#review').innerHTML = `${title}<div class="rounds">${[0, 1, 2].map(round).join('')}</div>`;
 }
 
-/** 手番のパックの、候補ごとの指標。見込みのよい順 */
+/** 手番のパックの、候補ごとの情報。見込みのよい順 */
 function candidates(turn) {
-  const rows = outlook(turn, 0), names = ['ai', 'win', 'rate'];
-  return `<table><tr><th></th>${names.map(name => `<th>${MARKS.find(([id]) => id === name)[1]}</th>`).join('')}</tr>${rows.map(([id]) => {
+  const rows = outlook(turn, 0);
+  return `<table><tr><th></th>${FIGURES.map(([, label]) => `<th>${label}</th>`).join('')}</tr>${rows.map(([id]) => {
     const card = cards[id], values = figures(card, turn, rows);
-    return `<tr class="${id === state.picks[turn] ? 'mine' : ''}" data-card="${id}"><td>${esc(card.name)}${id === humans[turn] ? ' <em>利用者</em>' : ''}</td>${names.map(name => `<td>${percent(name, values[name])}</td>`).join('')}</tr>`;
+    return `<tr class="${id === state.picks[turn] ? 'mine' : ''}" data-card="${id}"><td>${esc(card.name)}${tags(card, turn).map(([name, , , short]) => ` <em class="${name}">${short}</em>`).join('')}</td>${FIGURES.map(([name]) => `<td>${percent(name, values[name])}</td>`).join('')}</tr>`;
   }).join('')}</table>`;
 }
 
@@ -556,7 +561,7 @@ function click({ target, clientX }) {
   if (!target.closest('#tables')) $('#tables').open = false;
   if (!state) return;
   if (state.view === 'score') peek(target.closest('summary, #peek') ? null : cards[target.closest('[data-card]')?.dataset.card], clientX);
-  else if (selected !== null && !target.closest('.pack, #peek, .chips')) select(null);
+  else if (selected !== null && !target.closest('.pack, #peek, #info')) select(null);
   if (summary) unfold(summary);
   if (!button) return;
   const { dataset, id } = button;
@@ -565,9 +570,9 @@ function click({ target, clientX }) {
   else if (id === 'again') start(state.table, state);
   else if (id === 'undo') undo();
   else if (id === 'take') take(shown[selected]);
-  else if (dataset.mark) {
-    state.marks = settings({ marks: state.marks.includes(dataset.mark) ? state.marks.filter(name => name !== dataset.mark) : [...state.marks, dataset.mark] }).marks;
-    button.setAttribute('aria-pressed', state.marks.includes(dataset.mark));
+  else if (id === 'info') {
+    state.info = !state.info;
+    button.setAttribute('aria-pressed', state.info);
     save();
     paintMarks();
   } else if (button.closest('.pack')) {
