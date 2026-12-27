@@ -28,6 +28,7 @@ h2 { font-size: 19px; line-height: 1.35; }
 h3 { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); }
 section:focus { outline: 0; }
 .card b, .strip b, .parts b { word-break: auto-phrase; text-wrap: balance; }
+.strip b { overflow-wrap: anywhere; }
 a { color: inherit; }
 .off { color: var(--red); }
 [hidden], #message:empty { display: none !important; }
@@ -77,6 +78,7 @@ nav button { border-radius: 0; margin-inline-start: -1.5px; white-space: nowrap;
 nav button:first-child { border-radius: 8px 0 0 8px; }
 nav button:last-child { border-radius: 0 8px 8px 0; }
 #tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-height: 44px; margin-inline-start: auto; scroll-margin-block-start: 20px; }
+#lang { padding-inline: 8px; background: none; border-color: #0000; color: var(--dim); font-weight: 400; }
 
 main { padding-block: 20px 48px; min-height: 70vh; }
 section { display: grid; gap: 16px; }
@@ -100,8 +102,9 @@ section { display: grid; gap: 16px; }
   color: var(--print); font-size: 13px; font-weight: 400; line-height: 1.45; border-radius: 10px;
   background: linear-gradient(100deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 0 0 1px #0003, 0 2px 0 1px #0002;
 }
-.card .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; padding: 8px 8px 2px 9px; }
-.card .top b { font-size: 15px; line-height: 1.25; }
+/* 名前の一番長い単語がマナ・コストの横に入らないときは、コストを次の行へ送る */
+.card .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 2px 6px; padding: 8px 8px 2px 9px; }
+.card .top b { flex: 1 1 min-content; min-width: 4.5em; overflow-wrap: break-word; font-size: 15px; line-height: 1.25; }
 .cost { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .card .type { padding: 0 9px 5px; }
 .star { width: 13px; height: 13px; margin-inline-end: 4px; vertical-align: -1.5px; fill: var(--print); stroke: var(--print); stroke-width: .4; }
@@ -172,6 +175,7 @@ section { display: grid; gap: 16px; }
 .image .group { flex: 0 1 calc(var(--n) * 126px - 8px); grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .image :is(h3, .lands) { grid-column: 1 / -1; }
 .image .group:has(.lands) { flex-basis: 100%; }
+.image .card .top b { font-size: 13px; }
 .image .none { display: none; }
 .rest .strip { opacity: .82; }
 .colors button { padding-inline: 11px; }
@@ -179,9 +183,11 @@ section { display: grid; gap: 16px; }
 .colors [aria-pressed=true] { border-color: var(--ink); }
 .colors [aria-pressed=false] .pip { opacity: .35; }
 .lands { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: 4px; }
-.stepper { display: grid; grid-template-columns: minmax(34px, 40px) minmax(max-content, 1fr) minmax(34px, 40px); align-items: center; color: var(--print); font-size: 14px; background: var(--a); border-radius: 6px; overflow: hidden; }
-.stepper button { padding: 0; font-size: 18px; background: #fff8; border: 0; border-radius: 0; }
-.stepper span { text-align: center; white-space: nowrap; }
+/* 狭いときは先にボタンを縮め、足りなければ名前と枚数を2行にする */
+.stepper { display: grid; grid-template-columns: minmax(30px, 1fr) fit-content(calc(100% - 60px)) minmax(30px, 1fr); align-items: center; color: var(--print); font-size: 14px; background: var(--a); border-radius: 6px; overflow: hidden; }
+.stepper button { width: 100%; max-width: 40px; padding: 0; font-size: 18px; background: #fff8; border: 0; border-radius: 0; }
+.stepper button:last-child { justify-self: end; }
+.stepper span { line-height: 1.2; text-align: center; word-break: keep-all; }
 .tally {
   position: sticky; z-index: 4; bottom: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 10px 14px 10px 20px;
   background: var(--panel); border: 1.5px solid var(--ink); border-radius: 12px;
@@ -237,7 +243,7 @@ textarea { display: block; width: 100%; margin-block-start: 8px; padding: 10px; 
 .better { grid-column: 2 / -1; font-size: 13px; color: var(--dim); line-height: 1.4; }
 .cost-bar { grid-column: 2 / -1; height: 4px; border-radius: 2px; background: var(--red); }
 table { width: 100%; margin-block: 2px 12px; border-collapse: collapse; font-size: 14px; line-height: 1.4; }
-th { font-size: 11px; font-weight: 400; color: var(--dim); }
+th { font-size: 11px; font-weight: 400; color: var(--dim); white-space: nowrap; }
 td { padding-block: 3px; }
 :is(th, td) + :is(th, td) { width: 4em; text-align: end; font-variant-numeric: tabular-nums; }
 table small { font-size: .75em; }
@@ -250,6 +256,9 @@ footer { padding-block: 20px 28px; font-size: 12px; color: var(--dim); border-bl
 @media (min-width: 1000px) {
   .curve:not(.image) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
+@media (max-width: 1219px) {
+  .colors ~ #lang { display: none; } /* ボタンの多いデッキの画面では、1段に収まる幅でだけ出す（スクロールバーの分も含む） */
+}
 @media (max-width: 999px) {
   .none { display: none; }
   #peek { inset: auto 0 0; width: auto; padding: 12px 16px 14px; background: var(--panel); border-block-start: 2px solid var(--ink); pointer-events: auto; animation: none; }
@@ -260,19 +269,24 @@ footer { padding-block: 20px 28px; font-size: 12px; color: var(--dim); border-bl
   .pack button { scroll-margin-block-end: 46vh; }
   .take { display: none; }
 }
+@media (max-width: 860px) {
+  header .wide { column-gap: 12px; }
+  nav button, #tools button { padding-inline: 10px; }
+}
 @media (max-width: 700px) {
   header .wide { justify-content: space-between; gap: 8px; padding-block: 8px 10px; }
   h1 { font-size: 12px; }
   #tables summary { gap: 0 8px; }
   #registry { font-size: clamp(15px, 4.2vw, 21px); }
-  nav button { padding-inline: 10px; font-size: 14px; }
+  nav button { font-size: 14px; }
   #tools { width: 100%; gap: 6px; scroll-margin-block-start: 8px; }
-  #tools > :last-child { margin-inline-start: auto; }
+  #tools .toggle { margin-inline-start: auto; }
   #tools button { padding-inline: clamp(5px, 1.7vw, 12px); font-size: clamp(13px, 3.6vw, 15px); }
   #tools .toggle { gap: 5px; }
   .toggle::before { width: 12px; }
   .colors { gap: 3px; }
   #tools .colors button { padding-inline: 4px; }
+  html:lang(en) #tools .colors button { padding-inline: clamp(1px, (100vw - 348px) / 10, 4px); }
   .colors .pip { width: 22px; height: 22px; }
   #windows { gap: 2px; }
   #windows i { height: 7px; border-radius: 3px; }

@@ -37,7 +37,7 @@ def search(lang):
     url = "https://api.scryfall.com/cards/search?" + urlencode(
         {"q": QUERY + lang, "unique": "prints", "include_variations": "true"})
     while url:
-        request = Request(url, headers={"User-Agent": "mtg-draft-ai/1.0", "Accept": "application/json"})
+        request = Request(url, headers={"User-Agent": "card-data-fetch/1.0", "Accept": "application/json"})
         with urlopen(request, timeout=60) as response:
             page = json.load(response)
         for card in page["data"]:
@@ -70,7 +70,7 @@ def main():
     for i, name in enumerate((DATA / "cards.txt").read_text(encoding="utf8").splitlines()):
         card = english[normalize(name)]
         records.append({"id": i, "name": name} | {k: card[k] for k in REQUIRED}
-                       | {k: card[k] for k in OPTIONAL if k in card})
+                       | {k: card[k] for k in OPTIONAL if k in card} | {"image": card["image_uris"]["display"]})
         card_ja = japanese.get(normalize(name)) or MISSING_JA[name]
         # 基本土地には日本語テキストがない。
         text = card_ja.get("printed_text", "") if card["type_line"].startswith("Basic Land") else card_ja["printed_text"]

@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TRKドラフト採点</title>
-<meta name="claude:search" content="マジック：ザ・ギャザリングのスター・トレック（TRK）で、1人でブースタードラフトを練習するページ。17Lands の実際のパックから42枚を取り、40枚のデッキを組むと、推定勝率で採点し、手番ごとのピックを振り返れる。宇宙艦の船体を模した画面に日本語版のカードの画像を並べ、AI予想と17Lands の勝率（どちらも平均との差）、ピック率と、利用者や理論最善デッキがその手番で取るカードの印を重ねて見せる。ドラフトシミュレーター、デッキ評価、ピックの練習。">
+<meta name="claude:search" content="マジック：ザ・ギャザリングのスター・トレック（TRK）で、1人でブースタードラフトを練習するページ。17Lands の実際のパックから42枚を取り、40枚のデッキを組むと、推定勝率で採点し、手番ごとのピックを振り返れる。宇宙艦の船体を模した画面にカードの画像を並べ、AI予想と17Lands の勝率（どちらも平均との差）、ピック率と、利用者や理論最善デッキがその手番で取るカードの印を重ねて見せる。画面とカードは日本語と英語を切り替えられる（in Japanese and English: Star Trek TRK draft simulator, deck grader and pick practice）。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;600;700&amp;family=Michroma&amp;display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;text=%2B%E2%88%92%C2%B1%C3%97&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;display=swap" id="latin" media="not all">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -26,18 +27,18 @@
 <header>
   <div class="wide" inert>
     <details id="tables">
-      <summary title="卓を変える"><h1>TRKドラフト採点</h1><span id="registry" class="numerals">TRK</span></summary>
+      <summary><h1 data-text="title"></h1><span id="registry" class="numerals">TRK</span></summary>
       <div>
-        <p id="losing" hidden>今のドラフトは消えます</p>
-        <button id="random" class="main">別の卓</button>
-        <button id="again">最初から</button>
-        <form id="choose"><input id="number" type="number" inputmode="numeric" min="0" step="1" required aria-label="卓の番号" placeholder="番号"><button>開く</button></form>
+        <p id="losing" data-text="losing" hidden></p>
+        <button id="random" class="main" data-text="random"></button>
+        <button id="again" data-text="again"></button>
+        <form id="choose"><input id="number" type="number" inputmode="numeric" min="0" step="1" required data-label="table"><button data-text="open"></button></form>
       </div>
     </details>
-    <nav aria-label="手順">
-      <button data-view="draft">ドラフト</button>
-      <button data-view="deck">デッキ</button>
-      <button data-view="score">採点</button>
+    <nav data-label="steps">
+      <button data-view="draft" data-text="draft"></button>
+      <button data-view="deck" data-text="deck"></button>
+      <button data-view="score" data-text="score"></button>
     </nav>
     <div id="tools"></div>
     <div id="windows" role="img" aria-label=""></div>
@@ -45,19 +46,19 @@
 </header>
 
 <main class="wide">
-  <p id="loading" role="status">読み込み中 <span id="bytes"></span></p>
-  <section id="draft" aria-label="ドラフト" tabindex="-1" hidden></section>
-  <section id="deck" aria-label="デッキ" tabindex="-1" hidden></section>
-  <section id="score" aria-label="採点" tabindex="-1" hidden></section>
+  <p id="loading" role="status"><span data-text="loading"></span> <span id="bytes"></span></p>
+  <section id="draft" data-label="draft" tabindex="-1" hidden></section>
+  <section id="deck" data-label="deck" tabindex="-1" hidden></section>
+  <section id="score" data-label="score" tabindex="-1" hidden></section>
 </main>
 <div id="peek"></div>
 
 <footer>
   <div class="wide">
-    <p>データ: <a href="https://www.17lands.com/public_datasets">17Lands.com</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>、加工あり）　カード: <a href="https://scryfall.com/">Scryfall</a></p>
-    <p lang="en">TRKドラフト採点 is unofficial Fan Content permitted under the <a href="https://company.wizards.com/en/legal/fancontentpolicy">Fan Content Policy</a>. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+    <p><span data-text="data"></span>: <a href="https://www.17lands.com/public_datasets">17Lands.com</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, <span data-text="modified"></span>) &emsp;<span data-text="source"></span>: <a href="https://scryfall.com/">Scryfall</a></p>
+    <p lang="en"><span data-text="title"></span> is unofficial Fan Content permitted under the <a href="https://company.wizards.com/en/legal/fancontentpolicy">Fan Content Policy</a>. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
   </div>
 </footer>
-<script type="module" src="app.js" onerror="document.querySelector('#loading').textContent = '読み込めませんでした。ページを開き直してください。'"></script>
+<script type="module" src="app.js" onerror="document.querySelector('#loading').textContent = '読み込めませんでした。ページを開き直してください。 Couldn’t load. Please reopen the page.'"></script>
 </body>
 </html>

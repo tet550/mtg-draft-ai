@@ -1,21 +1,12 @@
 // ドラフトのサイトの画面。すぐに終わる計算は engine.js を直接、時間のかかる計算は worker.js に頼む。
 import { connect } from './engine.js';
+import { TEXT } from './text.js';
 
 const TURNS = 42, PACK = 14, DECK = 40;
 const LANDS = [14, 19]; // 採点するデッキの土地の枚数。実際のデッキのほぼすべてが入り、外れると計算式が当てにならない
-const COLORS = [['W', '白', '平地'], ['U', '青', '島'], ['B', '黒', '沼'], ['R', '赤', '山'], ['G', '緑', '森']];
+const COLORS = [...'WUBRG'];
 const RARITIES = ['mythic', 'rare', 'uncommon', 'common'];
-/** カードに重ねる値。名前、見出し、説明。AI予想は docs/pick.md の先読みのこと */
-const FIGURES = [
-  ['ai', 'AI予想', '取ったあとに仕上がるデッキの推定勝率。全試合の平均との差'],
-  ['win', '勝率', '17Lands で、カードを引いた試合の勝率。全試合の平均との差'],
-  ['rate', 'ピック率', '17Lands の利用者が、このパックから取る割合。合計は100%'],
-];
-/** カードに付ける印。名前、見出し、説明、表の中での見出し。理論最善デッキは docs/best_deck.md の最高デッキのこと */
-const TAGS = [
-  ['human', '利用者のピック', '17Lands の利用者が、この手番で取ったカード', '利用者'],
-  ['best', '理論最善デッキ採用', '推定勝率が最も高いデッキを組むために、この手番で取るカード', '理論最善'],
-];
+const FIGURES = ['ai', 'win', 'rate'], TAGS = ['human', 'best']; // カードに重ねる値と印。見出しと説明は text.js の marks
 const SAVE = 'trk-draft';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -23,10 +14,12 @@ const esc = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const signed = x => (x > -0.05 && x < 0.05 ? '±0.0' : `${x > 0 ? '+' : '−'}${Math.abs(x).toFixed(1)}`);
 const sum = values => values.reduce((a, b) => a + b, 0);
 
-let engine, worker, cards, decks, tables, basics;
+let engine, worker, decks, tables, basics;
+let data = []; // カードのデータ。名前、タイプ、文面、画像は、言語ごとに ja と en の中にある
+let cards, t; // 今の言語でのカードと、画面の文字
 let overall; // 全試合の平均勝率（%）
 /** 卓、手番順のピック（取れるカードがない手番は -1）、画面。main はデッキに入れるピックの位置、lands は基本土地の枚数（自動なら null）、
-    info はカードに値と印を重ねるか、pictures はデッキの画面のカードを画像にするか */
+    info はカードに値と印を重ねるか、pictures はデッキの画面のカードを画像にするか、lang は言語（ja か en） */
 let state;
 let humans; // 17Lands の利用者のピック42枚
 let shown = []; // 今のパックのカード（画面の並び）
@@ -81,22 +74,22 @@ function lookahead() {
 
 /* ---- カードの表示 ---- */
 
-const symbolName = { W: '白', U: '青', B: '黒', R: '赤', G: '緑', C: '無色', T: 'タップ' };
+const symbolName = a => ({ C: t.colorless, T: t.tap })[a] ?? t.colors[COLORS.indexOf(a)];
 
 function symbol(text) {
   const [a, b] = text.slice(1, -1).split('/');
   if (b && b !== 'P') {
-    return `<span class="pip" role="img" aria-label="${symbolName[a]}か${symbolName[b]}" style="background:linear-gradient(135deg,var(--${a}) 50%,var(--${b}) 50%)"></span>`;
+    return `<span class="pip" role="img" aria-label="${t.either(symbolName(a), symbolName(b))}" style="background:linear-gradient(135deg,var(--${a}) 50%,var(--${b}) 50%)"></span>`;
   }
   if (b) return `<span class="pip" style="background:var(--${a})">Φ</span>`;
-  if (symbolName[a]) return `<svg class="pip" role="img" aria-label="${symbolName[a]}"><use href="#m-${a}"/></svg>`;
+  if (symbolName(a)) return `<svg class="pip" role="img" aria-label="${symbolName(a)}"><use href="#m-${a}"/></svg>`;
   return `<span class="pip">${esc(a)}</span>`;
 }
 
 const symbols = text => text.replace(/\{[^}]+\}/g, symbol);
 
-/** カードの文面。short なら、（）の中の注釈を省く */
-const rules = (text, short) => (short ? text.replace(/（[^（）]*）/g, '') : text)
+/** カードの文面。short なら、括弧の中の注釈を省く */
+const rules = (text, short) => (short ? text.replace(/[(（][^()（）]*[)）]/g, '') : text)
   .split('\n').filter(line => line.trim()).map(line => `<span>${symbols(esc(line))}</span>`).join('');
 
 /** 札につける属性。枠の色は、1〜2色ならその色、3色以上は金、色がなければアーティファクトか土地の色 */
@@ -143,7 +136,7 @@ const written = (name, value) => (value === undefined ? '…' : value === null ?
 /** 手番 turn のパックのカードに付く印 */
 function tags(card, turn) {
   const picks = { human: humans, best: ask(0, 'best', state.table)?.picks };
-  return TAGS.filter(([name]) => picks[name]?.[turn] === card.id);
+  return TAGS.filter(name => picks[name]?.[turn] === card.id);
 }
 
 const rank = card => [card.kind === 'basic', RARITIES.indexOf(card.rarity), card.colors.length !== 1,
@@ -154,28 +147,26 @@ const byRank = (a, b) => {
 };
 const byCost = (a, b) => a.mv - b.mv || 'WUBRG'.indexOf(a.colors[0]) - 'WUBRG'.indexOf(b.colors[0]) || a.id - b.id;
 
-/** マナ総量ごとの組。[見出し, カード] のうち、カードのあるものだけ */
+/** マナ総量ごとの組。[マナ総量か 'lands', カード]。1は1以下、6は6以上 */
 function curve(list) {
   const lands = list.filter(x => x.card.kind === 'land' || x.card.kind === 'basic');
   const spells = list.filter(x => !lands.includes(x)).sort((a, b) => byCost(a.card, b.card));
-  const groups = [1, 2, 3, 4, 5, 6].map(n => [n === 1 ? '1マナ以下' : n === 6 ? '6マナ以上' : `${n}マナ`,
-    spells.filter(x => Math.min(6, Math.max(1, x.card.mv)) === n)]);
-  return [...groups, ['土地', lands]];
+  return [...[1, 2, 3, 4, 5, 6].map(n => [n, spells.filter(x => Math.min(6, Math.max(1, x.card.mv)) === n)]), ['lands', lands]];
 }
 
 /** マナ総量ごとの列。list は { i, card, n }（n は枚数で、なければ1枚）、show は札の作り方。
     lands は基本土地の枚数で、あれば、増やしたり減らしたりする欄を土地の列に付ける */
 function columns(list, show, look = '', lands = null) {
-  return `<div class="curve ${look}">${curve(list).map(([name, group]) => {
-    const own = name === '土地' && lands, n = sum(group.map(x => x.n ?? 1)) + (own ? sum(lands) : 0);
-    return `<div class="group ${group.length || own ? '' : 'none'}" style="--n:${group.length}"><h3>${name} <span>${n}</span></h3>${group.map(show).join('')}${own ? steppers(lands) : ''}</div>`;
+  return `<div class="curve ${look}">${curve(list).map(([key, group]) => {
+    const own = key === 'lands' && lands, n = sum(group.map(x => x.n ?? 1)) + (own ? sum(lands) : 0);
+    return `<div class="group ${group.length || own ? '' : 'none'}" style="--n:${group.length}"><h3>${key === 'lands' ? t.lands : t.mana(key)} <span>${n}</span></h3>${group.map(show).join('')}${own ? steppers(lands) : ''}</div>`;
   }).join('')}</div>`;
 }
 
 /** 基本土地の増減。「＋」に合わせて、「－」も全角にする */
-const steppers = lands => `<div class="lands">${COLORS.map(([c, , land], k) => `<div class="stepper" style="--a:var(--${c})">
-  <button data-land="${k}" data-step="-1" aria-label="${land}を1枚減らす" ${lands[k] ? '' : 'disabled'}>－</button><span>${land} <b>${lands[k]}</b></span><button data-land="${k}" data-step="1" aria-label="${land}を1枚増やす">＋</button></div>`).join('')}
-  ${state.lands ? '<button id="landsAuto">自動</button>' : ''}</div>`;
+const steppers = lands => `<div class="lands">${t.basics.map((land, k) => `<div class="stepper" style="--a:var(--${COLORS[k]})">
+  <button data-land="${k}" data-step="-1" aria-label="${t.fewer(land)}" ${lands[k] ? '' : 'disabled'}>－</button><span>${land} <b>${lands[k]}</b></span><button data-land="${k}" data-step="1" aria-label="${t.more(land)}">＋</button></div>`).join('')}
+  ${state.lands ? `<button id="landsAuto">${t.split}</button>` : ''}</div>`;
 
 /* ---- 状態 ---- */
 
@@ -188,7 +179,7 @@ function save() {
 }
 
 /** 卓を替えても残す設定。初めは、カードに情報を重ねる */
-const settings = ({ info = true, pictures = false } = {}) => ({ info: !!info, pictures: !!pictures });
+const settings = ({ info = true, pictures = false, lang } = {}) => ({ info: !!info, pictures: !!pictures, lang: lang === 'en' ? lang : 'ja' });
 
 function begin(table, keep) {
   jobs.clear();
@@ -225,7 +216,7 @@ function advance() {
     state.main = [];
     state.lands = null;
     const best = engine('deck', pool().map(x => x.card.id)).deck;
-    const count = list => COLORS.map(([c]) => [c, sum(list.map(card => (needs(card).some(n => n === c) ? 1 : 0)))]);
+    const count = list => COLORS.map(c => [c, sum(list.map(card => (needs(card).some(n => n === c) ? 1 : 0)))]);
     const top = count(best ? best.map(id => cards[id]) : pool().map(x => x.card)).sort((a, b) => b[1] - a[1]);
     for (const [color, n] of top.slice(0, 2)) if (n) toggleColor(color, true);
     show('deck');
@@ -265,7 +256,7 @@ const castable = (card, colors) => needs(card).every(n => [...n].some(c => color
 /** デッキのカードの色（多い順ではなく WUBRG の順） */
 function deckColors() {
   const used = new Set(state.main.flatMap(i => needs(cards[state.picks[i]])).filter(n => n.length === 1));
-  return COLORS.map(([c]) => c).filter(c => used.has(c));
+  return COLORS.filter(c => used.has(c));
 }
 
 /** 色を加えると、新しく唱えられるようになるカードを入れる。外すと、唱えられなくなるカードを外す */
@@ -329,10 +320,10 @@ function autoBuild() {
 function unusual(ids) {
   const { lands, creatures, light, heavy, average } = shape(ids);
   const checks = [
-    ['土地', lands, 16, 17, '枚'], ['クリーチャー', creatures, 11, 18, '枚'], ['2マナ以下', light, 6, 14, '枚'],
-    ['5マナ以上', heavy, 1, 7, '枚'], ['平均マナ', Math.round(average * 10) / 10, 2.5, 3.7, ''],
+    ['lands', lands, 16, 17], ['creatures', creatures, 11, 18], ['light', light, 6, 14],
+    ['heavy', heavy, 1, 7], ['average', Math.round(average * 10) / 10, 2.5, 3.7],
   ];
-  return checks.filter(([, n, low, high]) => n < low || n > high).map(([name, n, , , unit]) => `${name} ${n}${unit}`);
+  return checks.filter(([, n, low, high]) => n < low || n > high).map(([name, n]) => t.shape[name](n));
 }
 
 /* ---- 画面 ---- */
@@ -343,7 +334,7 @@ function render() {
   save();
   $('#registry').textContent = `TRK-${String(state.table).padStart(4, '0')}`;
   $('#windows').innerHTML = Array.from({ length: TURNS }, (_, k) => `<i class="${k < done ? 'lit' : k === done ? 'now' : ''}"></i>`).join('');
-  $('#windows').setAttribute('aria-label', `${done} / ${TURNS}手`);
+  $('#windows').setAttribute('aria-label', t.progress(done, TURNS));
   for (const button of document.querySelectorAll('nav button')) {
     const view = button.dataset.view;
     button.disabled = view === 'deck' && done < TURNS || view === 'score' && !ready;
@@ -358,16 +349,21 @@ function render() {
   ({ draft: renderDraft, deck: renderDeck, score: renderScore })[state.view]();
 }
 
+/** ヘッダーの、画面ごとのボタン。右端は、もう一方の言語にするボタン */
+function tools(buttons) {
+  $('#tools').innerHTML = `${buttons}<button id="lang" lang="${state.lang === 'ja' ? 'en' : 'ja'}">${t.other}</button>`;
+}
+
 function renderDraft() {
   const turn = state.picks.length, own = pool().map(x => x.card), on = turn < TURNS;
   shown = on ? pack() : [];
-  const counts = COLORS.map(([c]) => [c, own.filter(card => card.cost && card.colors.includes(c)).length]).filter(([, n]) => n);
-  $('#tools').innerHTML = `
-    <button id="undo" ${turn ? '' : 'disabled'}>1手戻す</button>
-    ${on ? `<button class="toggle" id="info" title="${[...FIGURES, ...TAGS].map(([, label, about]) => `${label}: ${about}`).join('\n')}" aria-pressed="${state.info}">情報表示</button>` : ''}`;
+  const counts = COLORS.map(c => [c, own.filter(card => card.cost && card.colors.includes(c)).length]).filter(([, n]) => n);
+  tools(`
+    <button id="undo" ${turn ? '' : 'disabled'}>${t.undo}</button>
+    ${on ? `<button class="toggle" id="info" title="${Object.values(t.marks).map(([label, about]) => `${label}: ${about}`).join('\n')}" aria-pressed="${state.info}">${t.info}</button>` : ''}`);
   $('#draft').innerHTML = `
-    ${on ? `<div class="pack ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">${shown.map((card, i) => tile(card, i, '<span class="take">取る</span><span class="marks"></span>')).join('')}</div>` : ''}
-    ${turn ? `<div class="bar"><h2>取ったカード</h2><p class="counts">${counts.map(([c, n]) => `<span>${symbol(`{${c}}`)}${n}</span>`).join('')}</p></div>
+    ${on ? `<div class="pack ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">${shown.map((card, i) => tile(card, i, `<span class="take">${t.take}</span><span class="marks"></span>`)).join('')}</div>` : ''}
+    ${turn ? `<div class="bar"><h2>${t.taken}</h2><p class="counts">${counts.map(([c, n]) => `<span>${symbol(`{${c}}`)}${n}</span>`).join('')}</p></div>
       ${columns(taken(), ({ card }) => `<div class="strip" ${frame(card)}>${strip(card)}</div>`)}` : ''}`;
   if (on) outlook(turn, 1); // 情報を重ねていなくても、振り返りで使う
   paintMarks();
@@ -385,12 +381,12 @@ function paintMarks() {
   if (!shown.length) return;
   const turn = state.picks.length, rows = state.info ? outlook(turn, 0) : undefined, share = shares(turn);
   const values = shown.map(card => figures(card, rows, share));
-  const high = Object.fromEntries(FIGURES.map(([name]) => [name, Math.max(...values.map(v => v[name] ?? -Infinity))]));
+  const high = Object.fromEntries(FIGURES.map(name => [name, Math.max(...values.map(v => v[name] ?? -Infinity))]));
   for (const button of document.querySelectorAll('.pack button')) {
     const i = +button.dataset.i, card = shown[i];
     button.setAttribute('aria-pressed', i === selected);
-    $('.marks', button).innerHTML = state.info ? tags(card, turn).map(([name, label]) => `<em class="${name}">${label}</em>`).join('')
-      + FIGURES.map(([name, label]) => `<span class="${values[i][name] === high[name] ? 'high' : ''}">${label}<b>${written(name, values[i][name])}</b></span>`).join('') : '';
+    $('.marks', button).innerHTML = state.info ? tags(card, turn).map(name => `<em class="${name}">${t.marks[name][0]}</em>`).join('')
+      + FIGURES.map(name => `<span class="${values[i][name] === high[name] ? 'high' : ''}">${t.marks[name][0]}<b>${written(name, values[i][name])}</b></span>`).join('') : '';
   }
 }
 
@@ -411,25 +407,25 @@ function peek(card, x = 0) {
   if (card) box.className = sheet ? 'sheet' : x > innerWidth / 2 ? 'left' : '';
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  box.innerHTML = card ? `<div class="card" ${frame(card)}>${face(card, false)}${sheet ? '' : image(card)}</div>${sheet ? '<button class="main" id="take">取る</button>' : ''}` : '';
+  box.innerHTML = card ? `<div class="card" ${frame(card)}>${face(card, false)}${sheet ? '' : image(card)}</div>${sheet ? `<button class="main" id="take">${t.take}</button>` : ''}` : '';
 }
 
 function renderDeck() {
   const now = deck(), form = shape(now.ids), colors = deckColors(), { pictures } = state, fit = landsFit(form.lands);
   const rest = pool().filter(x => !state.main.includes(x.i)), piece = ({ i, card }) => (pictures ? tile : tag)(card, i);
-  $('#tools').innerHTML = `
-    <div class="colors" role="group" aria-label="色ごとに出し入れ">${COLORS.map(([c, name]) =>
-    `<button data-color="${c}" aria-label="${name}" aria-pressed="${colors.includes(c)}">${symbol(`{${c}}`)}</button>`).join('')}</div>
-    <button id="auto">自動で組む</button>
-    <button class="toggle" id="pictures" aria-pressed="${pictures}">画像</button>`;
+  tools(`
+    <div class="colors" role="group" aria-label="${t.byColor}">${COLORS.map((c, k) =>
+    `<button data-color="${c}" aria-label="${t.colors[k]}" aria-pressed="${colors.includes(c)}">${symbol(`{${c}}`)}</button>`).join('')}</div>
+    <button id="auto">${t.auto}</button>
+    <button class="toggle" id="pictures" aria-pressed="${pictures}">${t.pictures}</button>`);
   $('#deck').innerHTML = `
     <p id="message" role="status"></p>
     ${columns(now.list, piece, pictures ? 'image' : '', now.lands)}
-    ${rest.length ? `<h2>使わないカード</h2>${columns(rest, piece, pictures ? 'image' : 'rest')}` : ''}
+    ${rest.length ? `<h2>${t.sideboard}</h2>${columns(rest, piece, pictures ? 'image' : 'rest')}` : ''}
     <div class="tally">
       <p class="total ${now.ids.length === DECK ? '' : 'off'}"><b class="numerals">${now.ids.length}</b> / ${DECK}</p>
-      <p class="facts"><span class="${fit ? '' : 'off'}">土地 ${form.lands}${fit ? '' : `（${LANDS.join('〜')}枚に）`}</span><span>クリーチャー ${form.creatures}</span><span>平均 ${form.average.toFixed(1)}マナ</span></p>
-      <button class="main" id="submit" ${scorable(now.ids) ? '' : 'disabled'}>採点する</button>
+      <p class="facts"><span class="${fit ? '' : 'off'}">${t.lands} ${form.lands}${fit ? '' : t.needed(...LANDS)}</span><span>${t.creatures} ${form.creatures}</span><span>${t.average(form.average.toFixed(1))}</span></p>
+      <button class="main" id="submit" ${scorable(now.ids) ? '' : 'disabled'}>${t.submit}</button>
     </div>`;
 }
 
@@ -449,7 +445,7 @@ function renderScore() {
   const { ids } = deck();
   report = { mine: { deck: ids, win: engine('score', ids).win }, same: engine('deck', pool().map(x => x.card.id)), open: new Set() };
   for (let turn = 0; turn < TURNS; turn++) if (state.picks[turn] >= 0) outlook(turn, 3);
-  $('#tools').innerHTML = '<button class="main" id="next">別の卓</button>';
+  tools(`<button class="main" id="next">${t.random}</button>`);
   $('#score').innerHTML = '<div id="result"></div><div id="review"></div>';
   paintScore();
 }
@@ -469,25 +465,24 @@ function paintScore() {
 
 function paintResult() {
   const { mine, same, human, ai, best, open } = report, odd = unusual(mine.deck);
-  const rows = [['best', '理論最善デッキ', best], ['ai', 'AI予想', ai], ['same', '同じカードの最善', same], ['mine', 'あなた', mine], ['human', '17Lands の利用者', human]]
-    .sort((a, b) => (b[2]?.win ?? 0) - (a[2]?.win ?? 0));
-  const wins = rows.map(r => r[2]?.win).filter(Boolean);
+  const rows = Object.entries({ best, ai, same, mine, human }).sort(([, a], [, b]) => (b?.win ?? 0) - (a?.win ?? 0));
+  const wins = rows.map(([, answer]) => answer?.win).filter(Boolean);
   const low = Math.min(44, Math.floor(Math.min(...wins)) - 1), high = Math.max(72, Math.ceil(Math.max(...wins)) + 1);
   const x = win => (win - low) / (high - low) * 100, you = x(mine.win);
   const peak = Math.max(...decks.counts);
   const hill = decks.counts.map((n, k) => [x(decks.from + (k + .5) * decks.step), 100 - n / peak * 92]).filter(([at]) => at >= 0 && at <= 100);
   const area = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${hill[0][0]} 100L${hill.map(p => p.map(v => v.toFixed(2)).join(' ')).join('L')}L${hill.at(-1)[0]} 100z"/></svg>`;
-  const row = ([name, label, answer]) => {
+  const row = ([name, answer]) => {
     const { win } = answer ?? {}, at = win ? x(win) : you;
-    const inside = `<b>${label}</b><span class="lane">${win ? `<i class="gap" style="left:${Math.min(at, you)}%;width:${Math.abs(at - you)}%"></i><i class="dot" style="left:${at}%"></i>` : ''}</span>
-        <span class="value">${win ? `<b>${win.toFixed(1)}%</b>${name === 'mine' ? '' : ` ${signed(win - mine.win)}`}` : answer ? '組めません' : '計算中'}</span>`;
+    const inside = `<b>${t.rows[name]}</b><span class="lane">${win ? `<i class="gap" style="left:${Math.min(at, you)}%;width:${Math.abs(at - you)}%"></i><i class="dot" style="left:${at}%"></i>` : ''}</span>
+        <span class="value">${win ? `<b>${win.toFixed(1)}%</b>${name === 'mine' ? '' : ` ${signed(win - mine.win)}`}` : answer ? t.none : t.working}</span>`;
     return win ? `<details class="${name}" ${open.has(name) ? 'open' : ''}><summary class="row" data-deck="${name}">${inside}</summary>${open.has(name) ? contents(name) : ''}</details>` : `<p class="row">${inside}</p>`;
   };
   $('#result').innerHTML = `
-    <h2 class="verdict">推定勝率 <b class="numerals">${mine.win.toFixed(1)}<small>%</small></b></h2>
-    ${odd.length ? `<p class="odd">推定が外れやすい構成: ${odd.join('、')}</p>` : ''}
+    <h2 class="verdict">${t.estimate} <b class="numerals">${mine.win.toFixed(1)}<small>%</small></b></h2>
+    ${odd.length ? `<p class="odd">${t.odd}: ${odd.join(t.comma)}</p>` : ''}
     <div class="scale" style="--you:${you}%">
-      <p class="row spread"><b>17Lands のデッキ</b><span class="lane">${area}<span class="beaten">${area}</span></span><span class="value">上位 <b>${Math.max(1, Math.round((1 - below(mine.win)) * 100))}%</b></span></p>
+      <p class="row spread"><b>${t.spread}</b><span class="lane">${area}<span class="beaten">${area}</span></span><span class="value">${t.top} <b>${Math.max(1, Math.round((1 - below(mine.win)) * 100))}%</b></span></p>
       ${rows.map(row).join('')}
       <p class="row axis"><span class="lane">${[50, 60, 70].map(v => `<span style="left:${x(v)}%">${v}%</span>`).join('')}</span></p>
     </div>`;
@@ -501,31 +496,31 @@ function contents(name) {
   const swap = (title, items) => `<div><h3>${title}</h3>${items.map(id => cards[id]).sort(byCost).map(card => `<div class="strip" ${frame(card)}>${strip(card)}</div>`).join('') || '—'}</div>`;
   const widest = Math.max(1, ...parts.map(p => Math.abs(p.points)));
   return `<div class="contents">
-    ${name === 'same' && same.win - mine.win >= .05 ? `<div class="swap">${swap('入れる', diff(ids, mine.deck))}${swap('外す', diff(mine.deck, ids))}</div><button class="main" id="apply">この組み方に直す</button>` : ''}
+    ${name === 'same' && same.win - mine.win >= .05 ? `<div class="swap">${swap(t.add, diff(ids, mine.deck))}${swap(t.cut, diff(mine.deck, ids))}</div><button class="main" id="apply">${t.apply}</button>` : ''}
     ${columns(list, ({ card, n }) => `<div class="strip" ${frame(card)}>${strip(card, `${worth.has(card.id) ? `<em>${signed(worth.get(card.id))}</em>` : ''}${n > 1 ? `<em>×${n}</em>` : ''}`)}</div>`)}
-    <div class="parts"><p><b>平均</b><i></i><span>${overall.toFixed(1)}%</span></p>${parts.map(p =>
-    `<p><b>${esc(p.name)}</b><i class="${p.points < 0 ? 'minus' : ''}" style="--size:${Math.abs(p.points) / widest * 50}%"></i><span>${signed(p.points)}</span></p>`).join('')}</div>
-    ${name === 'mine' ? '<div><button id="copy">リストをコピー</button> <span id="copied" role="status"></span></div>' : ''}</div>`;
+    <div class="parts"><p><b>${t.mean}</b><i></i><span>${overall.toFixed(1)}%</span></p>${parts.map(p =>
+    `<p><b>${esc(t.parts[p.name] ?? p.name)}</b><i class="${p.points < 0 ? 'minus' : ''}" style="--size:${Math.abs(p.points) / widest * 50}%"></i><span>${signed(p.points)}</span></p>`).join('')}</div>
+    ${name === 'mine' ? `<div><button id="copy">${t.copy}</button> <span id="copied" role="status"></span></div>` : ''}</div>`;
 }
 
 function paintReview() {
   const turns = state.picks.map((id, turn) => ({ id, turn, rows: id < 0 ? [] : outlook(turn, 3) }));
-  const ready = turns.filter(t => t.rows).length, title = '<h2>ピックの振り返り</h2>';
+  const ready = turns.filter(x => x.rows).length, title = `<h2>${t.review}</h2>`;
   if (ready < TURNS) {
-    $('#review').innerHTML = `${title}<p>計算中 ${ready} / ${TURNS}</p>`;
+    $('#review').innerHTML = `${title}<p>${t.working} ${ready} / ${TURNS}</p>`;
     return;
   }
-  for (const t of turns) {
-    t.loss = t.rows.find(([id]) => id === t.id)?.[2] ?? null; // 見込みを比べないカード（基本土地など）なら null
-    t.best = t.rows[0]?.[0];
+  for (const x of turns) {
+    x.loss = x.rows.find(([id]) => id === x.id)?.[2] ?? null; // 見込みを比べないカード（基本土地など）なら null
+    x.best = x.rows[0]?.[0];
   }
-  const no = t => `<span class="no">${t.turn % PACK + 1}</span>`;
+  const no = x => `<span class="no">${x.turn % PACK + 1}</span>`;
   const round = r => {
     const list = turns.slice(r * PACK, r * PACK + PACK);
-    return `<div><h3>${r + 1}パック目 <span>${signed(-sum(list.map(t => t.loss ?? 0)))}</span></h3>${list.map(t => (t.id < 0 ? `<p class="turn">${no(t)}—</p>`
-      : `<details class="turn" data-turn="${t.turn}"><summary>${no(t)}<span class="strip" ${frame(cards[t.id])}><b>${esc(cards[t.id].name)}</b></span>
-        <span class="loss ${t.loss >= .1 ? '' : 'close'}">${t.loss === null ? '—' : t.loss < .1 ? '±0.0' : signed(-t.loss)}</span>
-        ${t.id !== t.best && !(t.loss < .1) ? `<span class="better" data-card="${t.best}" title="AI予想のピック">→ ${esc(cards[t.best].name)}</span>` : ''}${t.loss >= .1 ? `<i class="cost-bar" style="width:${Math.min(100, t.loss / 3 * 100)}%"></i>` : ''}</summary></details>`)).join('')}</div>`;
+    return `<div><h3>${t.round(r + 1)} <span>${signed(-sum(list.map(x => x.loss ?? 0)))}</span></h3>${list.map(x => (x.id < 0 ? `<p class="turn">${no(x)}—</p>`
+      : `<details class="turn" data-turn="${x.turn}"><summary>${no(x)}<span class="strip" ${frame(cards[x.id])}><b>${esc(cards[x.id].name)}</b></span>
+        <span class="loss ${x.loss >= .1 ? '' : 'close'}">${x.loss === null ? '—' : x.loss < .1 ? '±0.0' : signed(-x.loss)}</span>
+        ${x.id !== x.best && !(x.loss < .1) ? `<span class="better" data-card="${x.best}" title="${t.better}">→ ${esc(cards[x.best].name)}</span>` : ''}${x.loss >= .1 ? `<i class="cost-bar" style="width:${Math.min(100, x.loss / 3 * 100)}%"></i>` : ''}</summary></details>`)).join('')}</div>`;
   };
   $('#review').innerHTML = `${title}<div class="rounds">${[0, 1, 2].map(round).join('')}</div>`;
 }
@@ -533,9 +528,9 @@ function paintReview() {
 /** 手番のパックの、カードごとの情報。見込みのよい順で、見込みを比べないカード（基本土地）は最後 */
 function candidates(turn) {
   const rows = outlook(turn, 0), share = shares(turn), ids = new Set([...rows.map(([id]) => id), ...share.keys()]);
-  return `<table><tr><th></th>${FIGURES.map(([, label]) => `<th>${label}</th>`).join('')}</tr>${[...ids].map(id => {
+  return `<table><tr><th></th>${FIGURES.map(name => `<th>${t.marks[name][0]}</th>`).join('')}</tr>${[...ids].map(id => {
     const card = cards[id], values = figures(card, rows, share);
-    return `<tr class="${id === state.picks[turn] ? 'mine' : ''}" data-card="${id}"><td>${esc(card.name)}${tags(card, turn).map(([name, , , short]) => ` <em class="${name}">${short}</em>`).join('')}</td>${FIGURES.map(([name]) => `<td>${written(name, values[name])}</td>`).join('')}</tr>`;
+    return `<tr class="${id === state.picks[turn] ? 'mine' : ''}" data-card="${id}"><td>${esc(card.name)}${tags(card, turn).map(name => ` <em class="${name}">${t.marks[name][2]}</em>`).join('')}</td>${FIGURES.map(name => `<td>${written(name, values[name])}</td>`).join('')}</tr>`;
   }).join('')}</table>`;
 }
 
@@ -544,13 +539,38 @@ async function copy() {
   const count = new Map();
   for (const id of report.mine.deck) count.set(id, (count.get(id) ?? 0) + 1);
   const line = ([id, n]) => `${n} ${cards[id].name} (${cards[id].set.toUpperCase()}) ${cards[id].number}`;
-  const text = ['デッキ', ...[...count].map(line)].join('\n');
+  const text = [t.list, ...[...count].map(line)].join('\n');
   try {
     await navigator.clipboard.writeText(text);
-    $('#copied').textContent = 'コピーしました';
+    $('#copied').textContent = t.copied;
   } catch {
-    $('#copied').innerHTML = `コピーできませんでした<textarea readonly rows="8">${esc(text)}</textarea>`;
+    $('#copied').innerHTML = `${t.uncopied}<textarea readonly rows="8">${esc(text)}</textarea>`;
   }
+}
+
+/* ---- 言語 ---- */
+
+/** 言語を決め、いつも出ている文字を替える。残りの文字は、描き直したときに替わる */
+function speak(lang) {
+  t = TEXT[lang];
+  cards = data.map(card => ({ ...card, ...card[lang] }));
+  document.documentElement.lang = lang;
+  document.title = t.title;
+  $('#latin').media = lang === 'en' ? 'all' : 'not all';
+  for (const node of document.querySelectorAll('[data-text]')) node.textContent = t[node.dataset.text];
+  for (const node of document.querySelectorAll('[data-label]')) node.setAttribute('aria-label', t[node.dataset.label]);
+  $('#tables summary').title = t.change;
+  $('#number').placeholder = t.number;
+}
+
+/** 言語を替える。採点の画面で開いているところは、開いたままにする */
+function translate(lang) {
+  const open = [...document.querySelectorAll('section details[open] > summary')]
+    .map(({ dataset, parentElement }) => (dataset.deck ? `[data-deck="${dataset.deck}"]` : `[data-turn="${parentElement.dataset.turn}"] summary`));
+  state.lang = lang;
+  speak(lang);
+  render();
+  for (const summary of open) $(summary).click();
 }
 
 /* ---- 操作 ---- */
@@ -606,12 +626,13 @@ function click({ target, clientX }) {
   } else if (id === 'auto') {
     const ok = autoBuild();
     render();
-    if (!ok) $('#message').textContent = '自動では組めません';
+    if (!ok) $('#message').textContent = t.stuck;
   } else if (id === 'submit') show('score');
   else if (id === 'apply') {
     autoBuild();
     show('score');
   } else if (id === 'copy') copy();
+  else if (id === 'lang') translate(button.lang);
   refocus(button);
 }
 
@@ -644,7 +665,7 @@ const wanted = () => {
 
 async function read(url, progress) {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}（${response.status}）`);
+  if (!response.ok) throw new Error(`${url} ${response.status}`);
   const parts = [], reader = response.body.getReader();
   for (let size = 0, part; !(part = await reader.read()).done; progress(size)) {
     parts.push(part.value);
@@ -654,25 +675,29 @@ async function read(url, progress) {
 }
 
 async function boot(hot) {
+  let saved = hot?.table >= 0 ? hot : null;
+  try { saved ??= JSON.parse(localStorage.getItem(SAVE)); } catch { /* 保存がなければ新しく始める */ }
+  // 初めて開いたら、日本語を使うブラウザなら日本語、ほかは英語
+  const { lang } = settings(saved ?? { lang: navigator.languages.some(l => /^ja\b/.test(l)) ? 'ja' : 'en' });
+  speak(lang);
   try {
     const json = async url => JSON.parse(await new Response(await read(url, () => {})).text());
     const wasm = read('draft.wasm', size => { $('#bytes').textContent = `${(size / 1e6).toFixed(1)}MB`; });
     const all = await Promise.all([wasm.then(bytes => WebAssembly.compile(bytes)), json('cards.json'), json('decks.json')]);
-    [, cards, decks] = all;
+    [, data, decks] = all;
+    speak(lang);
     engine = await connect(all[0]);
     worker = new Worker('worker.js', { type: 'module' });
     worker.onmessage = finished;
     worker.postMessage(all[0]);
     tables = engine('tables');
     overall = engine('average');
-    basics = COLORS.map(([c]) => cards.findIndex(card => card.kind === 'basic' && card.colors === c));
+    basics = COLORS.map(c => cards.findIndex(card => card.kind === 'basic' && card.colors === c));
   } catch (error) {
     console.error(error);
-    $('#loading').textContent = `読み込めませんでした。ページを開き直してください。（${error.message}）`;
+    $('#loading').textContent = t.failed(error.message);
     return;
   }
-  let saved = hot?.table >= 0 ? hot : null;
-  try { saved ??= JSON.parse(localStorage.getItem(SAVE)); } catch { /* 保存がなければ新しく始める */ }
   const old = saved && restored(saved), number = wanted();
   $('#loading').hidden = true;
   $('header .wide').inert = false;
@@ -681,7 +706,7 @@ async function boot(hot) {
     begin(old.table, old);
     render();
   } else {
-    start(number ?? Math.floor(Math.random() * tables), old ?? {});
+    start(number ?? Math.floor(Math.random() * tables), old ?? { lang });
   }
   document.addEventListener('click', click);
   document.addEventListener('pointerover', hover);
