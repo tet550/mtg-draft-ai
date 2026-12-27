@@ -416,9 +416,9 @@ function render() {
   ({ draft: renderDraft, deck: renderDeck, score: renderScore })[state.view]();
 }
 
-/** ヘッダーの、画面ごとのボタン。右端は、もう一方の言語にするボタン */
+/** ヘッダーの、画面ごとのボタン。右端は、もう一方の言語にするボタンで、どの言語の人にも分かるように、いつも「Language」と出す */
 function tools(buttons) {
-  $('#tools').innerHTML = `${buttons}<button id="lang" lang="${state.lang === 'ja' ? 'en' : 'ja'}">${t.other}</button>`;
+  $('#tools').innerHTML = `${buttons}<button id="lang" lang="en" title="${t.other}">Language</button>`;
 }
 
 function renderDraft() {
@@ -712,7 +712,7 @@ function click({ target, clientX }) {
     show('score');
   } else if (id === 'copy') copy(listed(report.mine.deck), $('#copied'), t.copied);
   else if (id === 'share') copy(link(), $('#shared'), t.linked);
-  else if (id === 'lang') translate(button.lang);
+  else if (id === 'lang') translate(state.lang === 'ja' ? 'en' : 'ja');
   refocus(button);
 }
 
