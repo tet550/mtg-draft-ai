@@ -77,7 +77,11 @@ nav { display: flex; }
 nav button { border-radius: 0; margin-inline-start: -1.5px; white-space: nowrap; }
 nav button:first-child { border-radius: 8px 0 0 8px; }
 nav button:last-child { border-radius: 0 8px 8px 0; }
-#tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-height: 44px; margin-inline-start: auto; scroll-margin-block-start: 20px; }
+#tools { position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-height: 44px; margin-inline-start: auto; scroll-margin-block-start: 20px; }
+/* シェアのボタンの下に重ねて出す知らせ。ほかのボタンは動かさない。コピーできなかったときだけ、ボタンの下に行を足す */
+#shared { position: absolute; z-index: 9; inset: calc(100% + 8px) 0 auto auto; font-size: 14px; }
+#shared:not(:empty, :has(textarea)) { padding: 6px 14px; background: var(--ink); color: var(--hull); font-weight: 600; border-radius: 8px; }
+#shared:has(textarea) { position: static; order: 1; width: 100%; }
 #lang { padding-inline: 8px; background: none; border-color: #0000; color: var(--dim); font-weight: 400; }
 
 main { padding-block: 20px 48px; min-height: 70vh; }
