@@ -34,11 +34,11 @@ a { color: inherit; }
 [hidden], #message:empty { display: none !important; }
 
 button, summary, input, textarea { font: inherit; color: inherit; }
-button {
+button, #share summary {
   min-height: 44px; padding: 4px 16px; font-weight: 600; cursor: pointer; touch-action: manipulation;
   background: var(--panel); border: 1.5px solid var(--line); border-radius: 8px;
 }
-@media (hover: hover) { button:hover:not(:disabled) { border-color: var(--ink); } }
+@media (hover: hover) { button:hover:not(:disabled), #share summary:hover { border-color: var(--ink); } }
 button:disabled, [inert] button, [inert] summary { opacity: .45; cursor: default; }
 button.main, nav [aria-current=step] { background: var(--ink); border-color: var(--ink); color: var(--hull); }
 nav [aria-current=step] { opacity: 1; }
@@ -60,7 +60,7 @@ header .wide { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: cent
 h1 { grid-column: 1 / -1; font-size: 14px; line-height: 1.4; }
 #registry { font-size: clamp(21px, 3vw, 34px); line-height: 1.15; white-space: nowrap; }
 #tables summary::after { content: ""; width: 9px; height: 9px; margin-block-start: -5px; border: solid; border-width: 0 2.5px 2.5px 0; rotate: 45deg; }
-#tables > div {
+#tables > div, #share > div {
   position: absolute; z-index: 9; inset: calc(100% + 8px) auto auto 0; width: 230px; padding: 14px; display: grid; gap: 10px;
   background: var(--panel); border: 1.5px solid var(--ink); border-radius: 10px;
 }
@@ -78,6 +78,13 @@ nav button { border-radius: 0; margin-inline-start: -1.5px; white-space: nowrap;
 nav button:first-child { border-radius: 8px 0 0 8px; }
 nav button:last-child { border-radius: 0 8px 8px 0; }
 #tools { position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-height: 44px; margin-inline-start: auto; scroll-margin-block-start: 20px; }
+/* 採点の画面で一番目立つボタン。押すと、シェアする先の一覧が下に開く */
+#share { position: relative; }
+#share summary { display: flex; align-items: center; justify-content: center; gap: 9px; padding-inline: 26px; white-space: nowrap; background: var(--red); border-color: var(--red); color: light-dark(#fff, var(--print)); }
+#share svg { flex: none; width: 18px; height: 18px; fill: currentColor; stroke: currentColor; stroke-width: 1.8; }
+#share > div { inset: calc(100% + 8px) 0 auto auto; width: max(100%, 200px); padding: 6px; gap: 0; }
+#share > div > :is(a, button) { display: flex; align-items: center; min-height: 44px; padding: 4px 12px; font-size: 16px; font-weight: 600; text-decoration: none; background: none; border: 0; border-radius: 6px; }
+#share > div > :hover { background: var(--hull); }
 /* シェアのボタンの下に重ねて出す知らせ。ほかのボタンは動かさない。コピーできなかったときだけ、ボタンの下に行を足す */
 #shared { position: absolute; z-index: 9; inset: calc(100% + 8px) 0 auto auto; font-size: 14px; }
 #shared:not(:empty, :has(textarea)) { padding: 6px 14px; background: var(--ink); color: var(--hull); font-weight: 600; border-radius: 8px; }
@@ -284,6 +291,8 @@ footer { padding-block: 20px 28px; font-size: 12px; color: var(--dim); border-bl
   #registry { font-size: clamp(15px, 4.2vw, 21px); }
   nav button { font-size: 14px; }
   #tools { width: 100%; gap: 6px; scroll-margin-block-start: 8px; }
+  #share { flex: 1 1 auto; }
+  #share summary { padding-inline: 8px; font-size: clamp(13px, 3.6vw, 15px); }
   #tools .toggle { margin-inline-start: auto; }
   #tools button { padding-inline: clamp(5px, 1.7vw, 12px); font-size: clamp(13px, 3.6vw, 15px); }
   #tools .toggle { gap: 5px; }
@@ -309,3 +318,6 @@ footer { padding-block: 20px 28px; font-size: 12px; color: var(--dim); border-bl
   .rounds { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (max-width: 343px) {
+  #share svg { display: none; } /* 「自分のドラフトに戻る」と並んでも1段に収める */
+}

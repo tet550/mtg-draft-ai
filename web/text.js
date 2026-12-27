@@ -70,6 +70,9 @@ export const TEXT = {
     },
     comma: '、',
     share: 'シェア',
+    post: name => (name === 'LINE' ? 'LINEで送る' : `${name} に投稿`), // LINE は、LINE のデザインガイドの言葉
+    message: (table, win) => `TRKドラフト採点 ${table} 推定勝率${win}%`,
+    link: 'リンクをコピー',
     linked: 'リンクをコピーしました',
     here: 'この卓でドラフト', // これと次は、シェアされた結果を見ているとき
     back: '自分のドラフトに戻る',
@@ -158,6 +161,9 @@ export const TEXT = {
     },
     comma: ', ',
     share: 'Share',
+    post: name => (name === 'LINE' ? 'Share with LINE' : `Post on ${name}`),
+    message: (table, win) => `TRK Draft Grader ${table}: estimated win rate ${win}%`,
+    link: 'Copy link',
     linked: 'Link copied',
     here: 'Try this draft',
     back: 'Back to my draft',

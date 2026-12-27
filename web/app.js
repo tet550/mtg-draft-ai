@@ -514,7 +514,14 @@ function renderScore() {
   for (let turn = 0; turn < TURNS; turn++) if (state.picks[turn] >= 0) outlook(turn, 3);
   // シェアされた結果では、自分のドラフトが途中か同じ卓なら、そこに戻る。ほかは、同じ卓を始める
   const next = !aside ? 'random' : unfinished() || aside.table === state.table ? 'back' : 'here';
-  tools(`<button class="main" id="next" data-next="${next}">${t[next]}</button><button id="share">${t.share}</button><span id="shared" role="status"></span>`);
+  const text = encodeURIComponent(t.message($('#registry').textContent, report.mine.win.toFixed(1))), url = encodeURIComponent(link());
+  tools(`
+    <button ${aside ? 'class="main"' : ''} id="next" data-next="${next}">${t[next]}</button>
+    <details id="share">
+      <summary><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4 5 10l10 6" fill="none"/><circle cx="15" cy="4" r="2"/><circle cx="5" cy="10" r="2"/><circle cx="15" cy="16" r="2"/></svg>${t.share}</summary>
+      <div>${Object.entries(SNS).map(([name, post]) => `<a href="${esc(post(text, url))}" target="_blank">${t.post(name)}</a>`).join('')}<button id="link">${t.link}</button></div>
+    </details>
+    <span id="shared" role="status"></span>`);
   $('#score').innerHTML = '<div id="result"></div><div id="review"></div>';
   paintScore();
 }
@@ -624,6 +631,15 @@ function listed(ids) {
 /** 今の結果を開くリンク。ページに canonical があれば、そのアドレスを使う（組み立てるときの --address） */
 const link = () => new URL(address(), $('link[rel=canonical]')?.href ?? location.href).href;
 
+/** SNS の投稿の画面を開くアドレス。text は文、url は結果のリンクで、どちらも符号化したもの。リンクの欄がないところは、文に続けて入れる */
+const SNS = {
+  X: (text, url) => `https://x.com/intent/tweet?text=${text}&url=${url}`,
+  LINE: (text, url) => `https://social-plugins.line.me/lineit/share?text=${text}&url=${url}`,
+  Threads: (text, url) => `https://www.threads.com/intent/post?text=${text}%0A${url}`,
+  Bluesky: (text, url) => `https://bsky.app/intent/compose?text=${text}%0A${url}`,
+  Reddit: (text, url) => `https://www.reddit.com/submit?title=${text}&url=${url}`,
+};
+
 /* ---- 言語 ---- */
 
 /** 言語を決め、いつも出ている文字を替える。残りの文字は、描き直したときに替わる */
@@ -651,8 +667,17 @@ function translate(lang) {
 
 /* ---- 操作 ---- */
 
+/** ヘッダーのメニューを閉じる。target がメニューの中なら、シェアする先を選んだときだけ閉じる */
+function shut(target) {
+  for (const menu of document.querySelectorAll('header details[open]')) {
+    if (menu.contains(target) && !target.closest('#share a, #share button')) continue;
+    if (menu.contains(document.activeElement)) $('summary', menu).focus();
+    menu.open = false;
+  }
+}
+
 function start(table, keep) {
-  $('#tables').open = false;
+  shut();
   begin({ table, ...settings(keep) });
   advance();
   scrollTo(0, 0);
@@ -660,7 +685,7 @@ function start(table, keep) {
 
 function click({ target, clientX }) {
   const button = target.closest('button'), summary = target.closest('summary');
-  if (!target.closest('#tables')) $('#tables').open = false;
+  shut(target);
   if (!state) return;
   if (state.view === 'score') peek(target.closest('summary, #peek') ? null : cards[target.closest('[data-card]')?.dataset.card], clientX);
   else if (selected !== null && !target.closest('.pack, #peek, #info')) select(null);
@@ -711,7 +736,7 @@ function click({ target, clientX }) {
     autoBuild();
     show('score');
   } else if (id === 'copy') copy(listed(report.mine.deck), $('#copied'), t.copied);
-  else if (id === 'share') copy(link(), $('#shared'), t.linked);
+  else if (id === 'link') copy(link(), $('#shared'), t.linked);
   else if (id === 'lang') translate(state.lang === 'ja' ? 'en' : 'ja');
   refocus(button);
 }
@@ -782,7 +807,7 @@ async function boot(hot) {
   document.addEventListener('error', ({ target }) => { if (target.matches?.('.card img')) target.remove(); }, true);
   document.addEventListener('keydown', ({ key }) => {
     if (key !== 'Escape') return;
-    $('#tables').open = false;
+    shut();
     if (selected !== null) select(null);
     else peek();
   });
