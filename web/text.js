@@ -37,7 +37,7 @@ export const TEXT = {
     creatures: 'クリーチャー',
     mana: n => (n === 1 ? '1マナ以下' : n === 6 ? '6マナ以上' : `${n}マナ`),
 
-    /** カードの値と、振り返りで付ける印。どちらも、見出しと説明。AI予想は docs/pick.md の先読み、理論最善デッキは docs/best_deck.md の最高デッキのこと */
+    /** カードの値と印。どちらも、見出しと説明。AI予想は docs/pick.md の先読み、理論最善デッキは docs/best_deck.md の最高デッキのこと */
     figures: {
       ai: ['AI予想', '取ったあとに仕上がるデッキの推定勝率。全試合の平均との差'],
       win: ['勝率', '17Lands で、カードを引いた試合の勝率。全試合の平均との差'],
@@ -46,7 +46,7 @@ export const TEXT = {
     tags: {
       ai: ['AI予想', 'AI予想が最も高いカード'],
       best: ['理論最善', '推定勝率が最も高いデッキを組むために、この手番で取るカード'],
-      human: ['利用者', '17Lands の利用者が、この手番で取ったカード'],
+      human: ['実際のピック', '17Lands で、この卓を実際にドラフトした人が取ったカード'],
     },
     progress: (n, all) => `${n} / ${all}手`,
     undo: '1手戻す',
@@ -85,7 +85,7 @@ export const TEXT = {
     back: '自分のドラフトに戻る',
     spread: '17Lands のデッキ',
     top: '上位',
-    rows: { best: '理論最善デッキ', ai: 'AI予想', same: '同じカードの最善', mine: 'あなた', theirs: 'このデッキ', human: '17Lands の利用者' },
+    rows: { best: '理論最善デッキ', ai: 'AI予想', same: '同じカードの最善', mine: 'あなた', theirs: 'このデッキ', human: '実際のプレイヤー' },
     none: '組めません',
     working: '計算中',
     add: '入れる',
@@ -143,7 +143,7 @@ export const TEXT = {
     tags: {
       ai: ['AI', 'The card the AI rates highest'],
       best: ['Best deck', 'The card to take here to build the deck with the highest estimated win rate'],
-      human: ['17Lands', 'The card the 17Lands player took here'],
+      human: ['17Lands pick', 'The card the 17Lands player took here'],
     },
     progress: (n, all) => `${n} of ${all} picks`,
     undo: 'Undo',

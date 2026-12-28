@@ -413,7 +413,7 @@ function renderDraft() {
   const counts = COLORS.map(c => [c, own.filter(card => card.cost && card.colors.includes(c)).length]).filter(([, n]) => n);
   tools(`
     <button id="undo" ${turn ? '' : 'disabled'}>${t.undo}</button>
-    ${on ? `<button class="toggle" id="info" title="${['win', 'rate'].map(name => t.figures[name].join(': ')).join('\n')}" aria-pressed="${state.info}">${t.info}</button>` : ''}`);
+    ${on ? `<button class="toggle" id="info" title="${[t.tags.human, t.figures.win, t.figures.rate].map(about => about.join(': ')).join('\n')}" aria-pressed="${state.info}">${t.info}</button>` : ''}`);
   $('#draft').innerHTML = `
     ${on ? `<div class="pack ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">${shown.map((card, i) => tile(card, i, `<span class="take">${t.take}</span><span class="marks"></span>`)).join('')}</div>` : ''}
     ${turn ? `<div class="bar"><h2>${t.taken}</h2><p class="counts">${counts.map(([c, n]) => `<span>${symbol(`{${c}}`)}${n}</span>`).join('')}</p></div>
@@ -432,12 +432,12 @@ function preload() {
 /** パックの札に、選んでいる印と情報を付ける。値は、パックの中で最も高いものを目立たせる */
 function paintMarks() {
   if (!shown.length) return;
-  const share = shares(state.picks.length), values = shown.map(card => figures(card, share));
+  const turn = state.picks.length, share = shares(turn), values = shown.map(card => figures(card, share));
   const high = name => Math.max(...values.map(v => v[name] ?? -Infinity));
   for (const button of document.querySelectorAll('.pack button')) {
     const i = +button.dataset.i;
     button.setAttribute('aria-pressed', i === selected);
-    $('.marks', button).innerHTML = state.info ? Object.entries(values[i]).map(([name, value]) =>
+    $('.marks', button).innerHTML = state.info ? tags(shown[i].id === humans[turn] ? ['human'] : []) + Object.entries(values[i]).map(([name, value]) =>
       `<span class="${value === high(name) ? 'high' : ''}">${t.figures[name][0]}<b>${written(name, value)}</b></span>`).join('') : '';
   }
 }
