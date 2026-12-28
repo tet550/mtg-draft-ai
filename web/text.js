@@ -37,13 +37,16 @@ export const TEXT = {
     creatures: 'クリーチャー',
     mana: n => (n === 1 ? '1マナ以下' : n === 6 ? '6マナ以上' : `${n}マナ`),
 
-    /** カードに重ねる値と印。見出し、説明、表の中での見出し。AI予想は docs/pick.md の先読み、理論最善デッキは docs/best_deck.md の最高デッキのこと */
-    marks: {
+    /** カードの値と、振り返りで付ける印。どちらも、見出しと説明。AI予想は docs/pick.md の先読み、理論最善デッキは docs/best_deck.md の最高デッキのこと */
+    figures: {
       ai: ['AI予想', '取ったあとに仕上がるデッキの推定勝率。全試合の平均との差'],
       win: ['勝率', '17Lands で、カードを引いた試合の勝率。全試合の平均との差'],
       rate: ['ピック率', '17Lands の利用者が、このパックから取る割合。合計は100%'],
-      human: ['利用者のピック', '17Lands の利用者が、この手番で取ったカード', '利用者'],
-      best: ['理論最善デッキ採用', '推定勝率が最も高いデッキを組むために、この手番で取るカード', '理論最善'],
+    },
+    tags: {
+      ai: ['AI予想', 'AI予想が最も高いカード'],
+      best: ['理論最善', '推定勝率が最も高いデッキを組むために、この手番で取るカード'],
+      human: ['利用者', '17Lands の利用者が、この手番で取ったカード'],
     },
     progress: (n, all) => `${n} / ${all}手`,
     undo: '1手戻す',
@@ -96,7 +99,6 @@ export const TEXT = {
     list: 'デッキ', // MTG Arena に貼り付けるリストの1行目
     review: 'ピックの振り返り',
     round: n => `${n}パック目`,
-    better: 'AI予想のピック',
   },
 
   en: {
@@ -133,12 +135,15 @@ export const TEXT = {
     creatures: 'Creatures',
     mana: n => (n === 1 ? '0–1 mana' : n === 6 ? '6+ mana' : `${n} mana`),
 
-    marks: {
+    figures: {
       ai: ['AI', 'Estimated win rate of the deck you would end up with after taking this card, compared with the average of all games'],
       win: ['Win rate', 'Win rate on 17Lands in games where this card was drawn, compared with the average of all games'],
       rate: ['Pick rate', 'How often 17Lands players take this card from this pack. Adds up to 100%'],
-      human: ['17Lands pick', 'The card the 17Lands player took here', '17Lands'],
-      best: ['Best-deck pick', 'The card to take here to build the deck with the highest estimated win rate', 'Best deck'],
+    },
+    tags: {
+      ai: ['AI', 'The card the AI rates highest'],
+      best: ['Best deck', 'The card to take here to build the deck with the highest estimated win rate'],
+      human: ['17Lands', 'The card the 17Lands player took here'],
     },
     progress: (n, all) => `${n} of ${all} picks`,
     undo: 'Undo',
@@ -202,6 +207,5 @@ export const TEXT = {
     list: 'Deck',
     review: 'Pick review',
     round: n => `Pack ${n}`,
-    better: 'AI’s pick',
   },
 };

@@ -176,15 +176,14 @@ section { display: grid; gap: 16px; }
 @keyframes pass { from { translate: var(--from, 14px); opacity: .2; } }
 .pack [aria-pressed=true] { outline: 3px solid var(--ink); outline-offset: 2px; }
 
-/* 情報: 絵の下の端に重ね、印はその上に積む。文面だけの札では、文面の下に置く。描き直しても、マウスを重ねているカードは変わらない */
+/* 情報: 絵の下の端に重ねる。文面だけの札では、文面の下に置く。描き直しても、マウスを重ねているカードは変わらない */
 .marks, .take { pointer-events: none; }
-.marks { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); color: #fff; text-align: center; font-size: 11px; line-height: 1.2; }
+.marks { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); color: #fff; text-align: center; font-size: 11px; line-height: 1.2; }
 .card:has(img) .marks { position: absolute; inset: auto 0 45%; }
 .marks span { padding: 4px 0 3px; background: #101316e6; }
 .marks b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
 .marks small { font-size: 10px; }
 .marks .high b { color: #ffc93c; }
-.marks em { grid-column: 1 / -1; justify-self: start; padding: 2px 8px; background: #f4f4f0; color: var(--print); font-weight: 700; font-style: normal; border-radius: 0 5px 0 0; }
 .take { position: absolute; top: 45%; left: 50%; translate: -50%; padding: 3px 22px; background: #101316; color: #fff; font-size: 16px; font-weight: 700; white-space: nowrap; border-radius: 8px; visibility: hidden; }
 .card:has(img) .take { top: 66%; }
 [aria-pressed=true] .take { visibility: visible; }
@@ -197,7 +196,7 @@ section { display: grid; gap: 16px; }
 @media (hover: hover) { button.strip:hover, .scan:hover .card { box-shadow: 0 0 0 2px var(--ink); } }
 .strip .cost { flex: 0 1 auto; flex-wrap: wrap; }
 .strip em { font-style: normal; font-weight: 700; }
-.strip em:not(:first-child) { margin-inline-start: 6px; }
+.cost em:not(:first-child) { margin-inline-start: 6px; }
 .counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 600; }
 .counts span { display: inline-flex; align-items: center; gap: 4px; }
 
@@ -276,7 +275,7 @@ textarea { display: block; width: 100%; margin-block-start: 8px; padding: 10px; 
 #review { display: grid; gap: 14px; }
 .rounds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; }
 .rounds h3 { padding-block-end: 4px; border-block-end: 2px solid var(--ink); color: var(--ink); }
-.turn { border-block-end: 1px solid var(--line); }
+.turn { border-block-end: 1px solid var(--line); word-break: auto-phrase; overflow-wrap: anywhere; }
 .turn summary, p.turn { display: grid; grid-template-columns: 24px minmax(0, 1fr) 3em; gap: 2px 8px; align-items: center; min-height: 44px; padding-block: 5px; }
 .no { font-size: 13px; color: var(--dim); }
 .loss { text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -288,8 +287,8 @@ th { font-size: 11px; font-weight: 400; color: var(--dim); white-space: nowrap; 
 td { padding-block: 3px; }
 :is(th, td) + :is(th, td) { width: 4em; text-align: end; font-variant-numeric: tabular-nums; }
 table small { font-size: .75em; }
-table em { padding: 1px 6px; font-size: 11px; font-weight: 700; font-style: normal; white-space: nowrap; background: var(--ink); color: var(--hull); border-radius: 4px; }
-.marks .best, table .best { background: #ffc93c; color: var(--print); }
+.turn em { display: inline-block; padding: 1px 6px; font-size: 11px; line-height: 1.5; font-weight: 700; font-style: normal; white-space: nowrap; background: var(--ink); color: var(--hull); border-radius: 4px; }
+.turn .best { background: #ffc93c; color: var(--print); }
 tr.mine { font-weight: 700; box-shadow: -8px 0 0 -4px var(--red); }
 
 footer { padding-block: 20px 28px; font-size: 12px; color: var(--dim); border-block-start: 1px solid var(--line); }
