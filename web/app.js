@@ -61,21 +61,31 @@ function finished({ data }) {
     if (data.error) console.error(data.key, data.error);
     if (state.mode === 'draft') lookahead();
     if (state.view === 'score') paintScore();
+    else if (ARENA && state.view === 'draft') {
+      paintMarks();
+      paintSmall();
+    }
   }
   pump();
 }
 
+/** 計算に渡す、卓かプール。番号のない MTG Arena のドラフトでは、手番 turn までに取ったカードと見たパックを、そのまま渡す */
+const place = (turn = TURNS) => (ARENA
+  ? [-1, turn, ...state.picks.slice(0, turn), ...state.packs.slice(0, turn + 1).flatMap(pack => [pack.length, ...pack])]
+  : state.table);
+
 /** 手番 turn のパックの、候補ごとの見込み（よい順）。まだなら undefined */
-const outlook = (turn, priority) => ask(priority, 'outlook', state.table, state.picks.slice(0, turn));
+const outlook = (turn, priority) => ask(priority, 'outlook', place(turn), state.picks.slice(0, turn));
 
 /** 17Lands の利用者のデッキ（who が human）か、理論最善デッキ（best） */
-const rival = (who, priority) => ask(priority, state.mode === 'draft' ? who : `pool-${who}`, state.table);
+const rival = (who, priority) => ask(priority, state.mode === 'draft' ? who : `pool-${who}`, place());
 
 /** AI予想のデッキ。見込みが最もよいカードを、手番ごとに取り続ける。見込みを1手ずつ頼み、終わるまでは undefined */
 function lookahead() {
   const picks = [];
   while (picks.length < TURNS) {
-    const rows = ask(2, 'outlook', state.table, picks);
+    if (ARENA && !state.packs[picks.length]?.length) return undefined; // まだ届いていないか、記録がない
+    const rows = ask(2, 'outlook', place(picks.length), picks);
     if (!rows) return undefined;
     picks.push(rows.length ? rows[0][0] : -1);
   }
@@ -137,8 +147,8 @@ function shares(turn) {
 }
 /** カードの値。share は shares の答えで、ドラフトのときだけ渡す。値のないものは null。見出しと説明は text.js の figures */
 const figures = (card, share) => (share ? { win: card.win, rate: share.get(card.id) } : card.sealed ?? { win: null, rate: null });
-/** 値の書き方。値がなければ「—」。率のほかは平均との差なので、符号を付ける */
-const written = (name, value) => (value === null ? '—' : name === 'rate' ? `${value}<small>%</small>` : signed(value));
+/** 値の書き方。値がなければ「—」、計算中なら「…」。率のほかは平均との差なので、符号を付ける */
+const written = (name, value) => (value === undefined ? '…' : value === null ? '—' : name === 'rate' ? `${value}<small>%</small>` : signed(value));
 
 /** カードに重ねる値。high は、値の名前と値から、目立たせるかを答える */
 const marks = (values, high = () => false) => Object.entries(values).map(([name, value]) =>
@@ -483,11 +493,11 @@ const infoButton = about => `<button class="toggle" id="info" title="${about.map
 
 function renderDraft() {
   const turn = state.picks.length, own = pool().map(x => x.card), on = turn < TURNS;
-  shown = on ? pack() : [];
+  shown = on && !state.problem ? pack() : [];
   const counts = COLORS.map(c => [c, own.filter(card => card.cost && card.colors.includes(c)).length]).filter(([, n]) => n);
   tools(`
     ${ARENA ? '' : `<button id="undo" ${turn ? '' : 'disabled'}>${t.undo}</button>`}
-    ${on ? infoButton([...(ARENA ? [] : [t.tags.human]), t.figures.win, t.figures.rate]) : ''}`);
+    ${on ? infoButton([ARENA ? t.figures.ai : t.tags.human, t.figures.win, t.figures.rate]) : ''}`);
   $('#draft').innerHTML = `
     ${!on ? '' : ARENA && !shown.length ? waiting() : `<div class="pack ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">${shown.map((card, i) => tile(card, i, `${ARENA ? '' : `<span class="take">${t.take}</span>`}<span class="marks"></span>`)).join('')}</div>`}
     ${turn ? `<div class="bar"><h2>${t.taken}</h2><p class="counts">${counts.map(([c, n]) => `<span>${symbol(`{${c}}`)}${n}</span>`).join('')}</p></div>
@@ -503,10 +513,18 @@ function preload() {
     .map(id => Object.assign(new Image(), { fetchPriority: 'low', src: cards[id].image }));
 }
 
-/** 今のパックのカードごとの値と、値の名前と値から、パックの中で最も高いかを答える関数。並びは shown と同じ */
+/** 今のパックのカードごとの値と、値の名前と値から、パックの中で最も高いかを答える関数。並びは shown と同じ。
+    AI予想は、同期のときだけ、取る前に出す */
 function readings() {
-  const share = shares(state.picks.length), values = shown.map(card => figures(card, share));
+  const turn = state.picks.length, share = shares(turn), ai = ARENA && hopes(turn);
+  const values = shown.map(card => ({ ...(ai && { ai: ai(card.id) }), ...figures(card, share) }));
   return [values, (name, value) => value === Math.max(...values.map(v => v[name] ?? -Infinity))];
+}
+
+/** 手番 turn のパックのカードの、AI予想を答える関数。見込みを比べないカード（基本土地など）は null、計算中なら undefined */
+function hopes(turn) {
+  const rows = outlook(turn, 0), wins = new Map(rows);
+  return id => rows && (wins.has(id) ? wins.get(id) - overall : null);
 }
 
 /** パックの札に、選んでいる印と情報を付ける。値は、パックの中で最も高いものを目立たせる */
@@ -596,7 +614,7 @@ function renderScore() {
   if (mode === 'draft') {
     const same = engine('deck', pool().map(x => x.card.id));
     report.same = same.win > report.mine.win ? same : report.mine; // 探さない4色以上のデッキなどが、見つかった最善を上回ることがある
-    for (let turn = 0; turn < TURNS; turn++) if (!ARENA && picks[turn] >= 0) outlook(turn, 3);
+    for (let turn = 0; turn < TURNS; turn++) if (picks[turn] >= 0) outlook(turn, 3);
   }
   // シェアされた結果では、自分の遊びが途中か同じ番号なら、そこに戻る。ほかは、同じ番号を始める
   const next = !shared() ? 'random' : unfinished(mine) || mine?.table === table ? 'back' : 'here';
@@ -612,9 +630,15 @@ function renderScore() {
   paintScore();
 }
 
+/** 比べるデッキのうち、時間のかかる計算で求めるもの。MTG Arena のドラフトには、比べる17Lands の利用者がいない。
+    パックの記録が欠けていれば、理論最善デッキとAI予想のデッキも求められない */
+const rivals = () => ({
+  ...(whole() && { best: rival('best', 1), ...(state.mode === 'draft' && { ai: lookahead() }) }), ...(!ARENA && { human: rival('human', 1) }),
+});
+
 /** 時間のかかる計算の答えが届くたびに、関わるところを描き直す */
 function paintScore() {
-  const draft = state.mode === 'draft', others = ARENA ? {} : { human: rival('human', 1), best: rival('best', 1), ...(draft && { ai: lookahead() }) };
+  const others = rivals();
   const known = Object.values(others).filter(Boolean).length;
   if (known !== report.known) {
     const focus = document.activeElement;
@@ -622,12 +646,12 @@ function paintScore() {
     paintResult();
     refocus(focus);
   }
-  if (!ARENA && !$('#review > div')) (draft ? paintReview : paintChanges)();
+  if (!$('#review > div')) (state.mode === 'draft' ? paintReview : paintChanges)();
 }
 
 function paintResult() {
-  const { mine, same, human, ai, best, open } = report, odd = unusual(mine.deck), spread = crowd();
-  const rows = Object.entries(ARENA ? { same, mine } : { best, ...(state.mode === 'draft' && { ai, same }), mine, human }).sort(([, a], [, b]) => (b?.win ?? 0) - (a?.win ?? 0));
+  const { mine, open } = report, odd = unusual(mine.deck), spread = crowd();
+  const rows = ['best', 'ai', 'same', 'mine', 'human'].filter(name => name in report).map(name => [name, report[name]]).sort(([, a], [, b]) => (b?.win ?? 0) - (a?.win ?? 0));
   const wins = rows.map(([, answer]) => answer?.win).filter(Boolean);
   const low = Math.min(44, Math.floor(Math.min(...wins)) - 1), high = Math.max(72, Math.ceil(Math.max(...wins)) + 1);
   const x = win => (win - low) / (high - low) * 100, you = x(mine.win);
@@ -682,13 +706,13 @@ function contents(name) {
 function paintReview() {
   const turns = state.picks.map((id, turn) => ({ id, turn, rows: id < 0 ? [] : outlook(turn, 3) }));
   const ready = turns.filter(x => x.rows).length, title = `<h2>${t.review}</h2>`;
-  if (ready < TURNS || !report.best) {
+  if (ready < TURNS || whole() && !report.best) {
     $('#review').innerHTML = `${title}<p>${t.working} ${ready} / ${TURNS}</p>`;
     return;
   }
   for (const x of turns) {
     x.loss = x.rows.find(([id]) => id === x.id)?.[2] ?? null; // 見込みを比べないカード（基本土地など）なら null
-    const best = report.best.picks[x.turn];
+    const best = report.best?.picks[x.turn];
     // AI予想の最も高いカードとほとんど差がなければ、取ったカードに印を付ける。理論最善デッキのカードは、前に取っていて、パックにないことがある
     x.marks = { ai: x.loss !== null && x.loss < .1 ? x.id : x.rows[0]?.[0], best: x.rows.some(([id]) => id === best) ? best : null };
   }
@@ -721,9 +745,9 @@ const tags = names => names.map(name => `<em class="${name}" title="${t.tags[nam
 
 /** 手番のパックの、カードごとの情報。見込みのよい順で、見込みを比べないカード（基本土地）は最後 */
 function candidates(turn) {
-  const wins = new Map(outlook(turn, 0)), share = shares(turn), picks = { human: humans, best: report.best.picks };
-  return `<table><tr><th></th>${Object.values(t.figures).map(([label, about]) => `<th title="${about}">${label}</th>`).join('')}</tr>${[...new Set([...wins.keys(), ...share.keys()])].map(id => {
-    const values = { ai: wins.has(id) ? wins.get(id) - overall : null, ...figures(cards[id], share) };
+  const order = outlook(turn, 0).map(([id]) => id), ai = hopes(turn), share = shares(turn), picks = { human: humans, best: report.best?.picks };
+  return `<table><tr><th></th>${Object.values(t.figures).map(([label, about]) => `<th title="${about}">${label}</th>`).join('')}</tr>${[...new Set([...order, ...share.keys()])].map(id => {
+    const values = { ai: ai(id), ...figures(cards[id], share) };
     return `<tr class="${id === state.picks[turn] ? 'mine' : ''}" data-card="${id}"><td>${esc(cards[id].name)} ${tags(Object.keys(picks).filter(name => picks[name]?.[turn] === id))}</td>${Object.keys(t.figures).map(name => `<td>${written(name, values[name])}</td>`).join('')}</tr>`;
   }).join('')}</table>`;
 }
@@ -907,6 +931,7 @@ function sync(saved) {
   source.onmessage = ({ data }) => {
     const { name, picks = [], packs = [], problem } = JSON.parse(data);
     const same = name === state.name && String(picks) === String(state.picks);
+    if (!picks.length) jobs.clear(); // 前のドラフトの計算は、もう使わない
     Object.assign(state, { name, picks, packs, problem });
     selected = null;
     if (!same) {
@@ -914,15 +939,20 @@ function sync(saved) {
       Object.assign(state, { view: done ? 'deck' : 'draft', main: [], lands: null });
       if (done && !autoBuild()) outline();
       scrollTo(0, 0);
+      small?.scrollTo(0, 0);
     }
     render();
+    lookahead();
   };
   source.onerror = () => { // 自動でつなぎ直し、つながれば、また全体が届く
     if (state.problem === 'closed') return;
-    Object.assign(state, { packs: [], problem: 'closed' });
+    state.problem = 'closed';
     if (state.view === 'draft') render();
   };
 }
+
+/** 42手のパックとピックの記録がそろっているか。サイトの卓とプールでは、いつもそろっている */
+const whole = () => !ARENA || state.packs.length === TURNS && state.packs.every((pack, turn) => pack.includes(state.picks[turn]));
 
 /** パックを出せない間の知らせ */
 const waiting = () => `<p class="wait" role="status">${t.arena[state.problem ?? 'next']}</p>`;
@@ -933,7 +963,7 @@ async function toggleSmall() {
     small.close();
     return;
   }
-  small = await documentPictureInPicture.requestWindow({ width: 240, height: 600 });
+  small = await documentPictureInPicture.requestWindow({ width: 280, height: 600 });
   small.document.head.innerHTML = [...document.querySelectorAll('link[rel=stylesheet]')]
     .map(({ href, media }) => `<link rel="stylesheet" href="${esc(href)}" media="${esc(media)}">`).join('');
   small.document.body.className = 'small';
@@ -954,13 +984,12 @@ function paintSmall() {
   $('main', small.document).innerHTML = ids ? `<h2>${t.deck} ${ids.length} / ${DECK}</h2>
     ${columns(curve(grouped(ids)), ({ card, n }) => `<div class="strip" ${frame(card)}><b>${esc(card.name)}</b>${times(n)}</div>`)}`
     : shown.length ? listing() : waiting();
-  if (!ids) small.scrollTo(0, 0);
 }
 
-/** 今のパックの一覧。カードは MTG Arena に出ているので、名前と値だけを、勝率の高い順に並べる */
+/** 今のパックの一覧。カードは MTG Arena に出ているので、名前と値だけを、AI予想の高い順に並べる。計算中は、勝率の高い順 */
 function listing() {
-  const [values, high] = readings(), win = i => values[i].win ?? -Infinity;
-  return `<table><tr><th></th>${Object.keys(values[0]).map(name => `<th>${t.figures[name][0]}</th>`).join('')}</tr>${[...shown.keys()].sort((a, b) => win(b) - win(a)).map(i =>
+  const [values, high] = readings(), by = values[0].ai === undefined ? 'win' : 'ai', worth = i => values[i][by] ?? -Infinity;
+  return `<table><tr><th></th>${Object.keys(values[0]).map(name => `<th>${t.figures[name][0]}</th>`).join('')}</tr>${[...shown.keys()].sort((a, b) => worth(b) - worth(a)).map(i =>
     `<tr><td><div class="strip" ${frame(shown[i])}><b>${esc(shown[i].name)}</b></div></td>${Object.entries(values[i]).map(([name, value]) =>
       `<td class="${high(name, value) ? 'high' : ''}">${written(name, value)}</td>`).join('')}</tr>`).join('')}</table>`;
 }

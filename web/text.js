@@ -94,7 +94,7 @@ export const TEXT = {
     round: n => `${n}パック目`,
     equal: '違いはありません',
 
-    small: ['小窓', '今のパックの勝率とピック率を、いつも手前に出る小さな窓に出す'],
+    small: ['小窓', '今のパックのAI予想、勝率、ピック率を、いつも手前に出る小さな窓に出す'],
     arena: { // MTG Arena との同期で、パックを出せないとき
       next: '次のパックを待っています',
       waiting: 'MTG Arena のドラフトを待っています',
@@ -233,7 +233,7 @@ export const TEXT = {
     round: n => `Pack ${n}`,
     equal: 'No differences',
 
-    small: ['Mini window', 'Show the win and pick rates for the current pack in a small window that stays on top'],
+    small: ['Mini window', 'Show the AI, win and pick rates for the current pack in a small window that stays on top'],
     arena: {
       next: 'Waiting for the next pack',
       waiting: 'Waiting for a draft in MTG Arena',

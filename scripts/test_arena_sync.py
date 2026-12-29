@@ -55,10 +55,10 @@ class DraftTest(unittest.TestCase):
         for lines in ([*human("a"), next(human("b"))], [*bot(), next(bot())]):  # ボットが相手だと、次のドラフトも同じ名前
             self.assertEqual(play(lines)["picks"], [])
 
-    def test_fills_a_missing_pick_at_the_end(self):
+    def test_fills_missing_picks_at_the_end(self):
         lines = list(human())
-        del lines[9]  # 5手目に取ったカード
-        self.assertEqual(play(lines[:20])["picks"].index(-1), 4)
+        del lines[37], lines[11]  # 6手目と19手目に取ったカード
+        self.assertEqual(play(lines[:20])["picks"].index(-1), 5)
         self.assertEqual(play(lines)["picks"], [IDS[c] for c in PICKS])
 
     def test_tells_why_it_cannot_follow(self):

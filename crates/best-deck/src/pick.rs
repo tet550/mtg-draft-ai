@@ -322,8 +322,10 @@ impl Picker {
             }
             let (mut rest, own) = if first == step {
                 (pack.to_vec(), Card::MAX) // 取るカードは候補ごとに違うので、draft::wheel で除く
+            } else if let Some(own) = self.picks[first] {
+                (self.packs[first].clone(), own)
             } else {
-                (self.packs[first].clone(), self.picks[first].unwrap())
+                continue; // 取ったカードが分からない
             };
             if rest.is_empty() {
                 continue; // 見たパックが分からない

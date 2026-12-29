@@ -116,7 +116,12 @@ class Draft:
                 rest[card] -= 1
             else:
                 del self.picks[turn]
-        self.picks.update(zip([t for t in range(len(pool)) if t not in self.picks], rest.elements()))
+        lost = [t for t in range(len(pool)) if t not in self.picks]
+        lost.sort(key=lambda t: len(self.packs.get(t, pool)))  # 候補の少ない手番から、パックにあるカードで埋める
+        for turn in lost[:rest.total()]:
+            left = list(rest.elements())
+            self.picks[turn] = next((c for c in left if c in self.packs.get(turn, left)), left[0])
+            rest[self.picks[turn]] -= 1
 
     def state(self, ids):
         """画面に渡す状態。picks は手番順のカードIDで、記録のない手番は -1。packs は手番ごとのパックで、記録のない手番は空。"""

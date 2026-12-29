@@ -3,6 +3,10 @@
 //! 命令は「名前 整数 整数 …」、答えは JSON の文字列でやり取りする（web/engine.js）。失敗したときの答えは
 //! `{"error": "説明"}`。取れるカードがない手番のピックは -1 で表す。
 //!
+//! 「卓」は、番号か、サイトに入っていないドラフトそのもの（MTG Arena との同期で使う）。ドラフトは
+//! 「-1 手番の数 ピック… パック…」で表し、パックは、次に取る手番の分まで、それぞれ「枚数 カード…」と並べる。
+//! 記録のないピックは -1、記録のないパックは0枚にする。
+//!
 //! | 命令 | 答え |
 //! |---|---|
 //! | `tables` | 卓の数 |
@@ -63,26 +67,25 @@ fn answer(text: &str) -> Result<String, String> {
     let values = words
         .map(|w| w.parse().map_err(|_| format!("整数ではありません: {w}")))
         .collect::<Result<Vec<i64>, String>>()?;
-    let first = || -> Result<(usize, &[i64]), String> {
-        let (&n, rest) = values.split_first().ok_or("整数が足りません")?;
-        let n = usize::try_from(n).map_err(|_| "0以上の整数を渡してください")?;
-        Ok((n, rest))
-    };
     match name {
         "tables" => Ok(tables().to_string()),
         "average" => Ok(data().model.average.to_string()),
         "pack" => {
-            let (n, picks) = first()?;
-            Ok(list(&seen(&table(n)?, picks)?[picks.len()]))
+            let (t, picks) = place(&values)?;
+            Ok(list(&seen(&t, picks)?[picks.len()]))
         }
-        "picks" => Ok(list(&table(first()?.0)?.picks)),
+        "picks" => Ok(list(&place(&values)?.0.picks)),
         "outlook" => {
-            let (n, picks) = first()?;
-            outlook(&table(n)?, picks)
+            let (t, picks) = place(&values)?;
+            outlook(&t, picks)
         }
-        "human" => Ok(built(&table(first()?.0)?.picks)),
+        "human" => Ok(built(&place(&values)?.0.picks)),
         "best" => {
-            let best = solve(table(first()?.0)?)?;
+            let (t, _) = place(&values)?;
+            if t.picks.len() < TURNS || t.packs.iter().any(Vec::is_empty) {
+                return Err("パックの記録がそろっていません".to_string());
+            }
+            let best = solve(t)?;
             let picks: Vec<i64> = best
                 .picks
                 .iter()
@@ -98,7 +101,7 @@ fn answer(text: &str) -> Result<String, String> {
         }
         "deck" => Ok(built(&cards(&values)?)),
         "lands" => {
-            let (n, rest) = first()?;
+            let (n, rest) = first(&values)?;
             if n > DECK {
                 return Err(format!("基本土地は{DECK}枚までです"));
             }
@@ -106,9 +109,9 @@ fn answer(text: &str) -> Result<String, String> {
         }
         "score" => score(&cards(&values)?),
         "pools" => Ok(pools().to_string()),
-        "pool" => Ok(list(&pool(first()?.0)?.cards)),
+        "pool" => Ok(list(&pool(first(&values)?.0)?.cards)),
         "pool-human" => {
-            let p = pool(first()?.0)?;
+            let p = pool(first(&values)?.0)?;
             Ok(format!(
                 "{{\"deck\":{},\"win\":{:.4},\"wins\":{},\"losses\":{}}}",
                 list(&p.deck),
@@ -117,8 +120,53 @@ fn answer(text: &str) -> Result<String, String> {
                 p.losses
             ))
         }
-        "pool-best" => Ok(result(sealed::solve(&pool(first()?.0)?.cards).ok())),
+        "pool-best" => Ok(result(sealed::solve(&pool(first(&values)?.0)?.cards).ok())),
         _ => Err(format!("不明な命令です: {name}")),
+    }
+}
+
+/// 初めの整数（0以上）と、残り。
+fn first(values: &[i64]) -> Result<(usize, &[i64]), String> {
+    let (&n, rest) = values.split_first().ok_or("整数が足りません")?;
+    let n = usize::try_from(n).map_err(|_| "0以上の整数を渡してください")?;
+    Ok((n, rest))
+}
+
+/// 初めの「卓」と、残り。
+fn place(values: &[i64]) -> Result<(Table, &[i64]), String> {
+    let Some((-1, rest)) = values.split_first() else {
+        let (n, rest) = first(values)?;
+        return Ok((table(n)?, rest));
+    };
+    let (turns, rest) = first(rest)?;
+    if turns > TURNS {
+        return Err(format!("ピックは{TURNS}手までです"));
+    }
+    let (picks, mut rest) = rest.split_at_checked(turns).ok_or("整数が足りません")?;
+    let mut packs = Vec::new();
+    for step in 0..TURNS.min(turns + 1) {
+        let (n, after) = first(rest)?;
+        let (pack, after) = after.split_at_checked(n).ok_or("整数が足りません")?;
+        // 取ったカードがパックになければ、どちらかの記録が欠けているので、パックの記録もないものとして扱う
+        let known = picks.get(step).is_none_or(|card| pack.contains(card));
+        packs.push(cards(if known { pack } else { &[] })?);
+        rest = after;
+    }
+    let picks = picks.iter().map(|&n| Ok(pick(n)?.unwrap_or(Card::MAX)));
+    let table = Table {
+        number: tables(), // サイトの卓の、どの番号とも重ならない
+        draft_id: "",
+        picks: picks.collect::<Result<_, String>>()?,
+        packs,
+    };
+    Ok((table, rest))
+}
+
+/// 1手のピック。-1 は None。
+fn pick(n: i64) -> Result<Option<Card>, String> {
+    match n {
+        -1 => Ok(None),
+        n => Ok(cards(&[n])?.pop()),
     }
 }
 
@@ -136,32 +184,30 @@ fn cards(values: &[i64]) -> Result<Vec<Card>, String> {
 
 /// 卓 t で picks のとおりに取るときに見るパック。初めの手番から、picks の次の手番まで。
 fn seen(t: &Table, picks: &[i64]) -> Result<Vec<Vec<Card>>, String> {
-    if picks.len() >= TURNS {
-        return Err(format!("ピックは{}手までです", TURNS - 1));
+    if picks.len() >= t.packs.len() {
+        return Err(format!("ピックは{}手までです", t.packs.len() - 1));
     }
-    let mut packs = vec![Vec::new(); TURNS];
-    draft::draft(t, |step, pack| {
-        packs[step] = pack.to_vec();
-        let at = |&want: &i64| pack.iter().position(|&c| i64::from(c) == want);
-        picks.get(step).and_then(at).unwrap_or(0)
-    });
-    packs.truncate(picks.len() + 1);
-    let taken = |(&want, pack): (&i64, &Vec<Card>)| match pack.is_empty() {
-        true => want == -1,
-        false => pack.iter().any(|&c| i64::from(c) == want),
-    };
-    match picks.iter().zip(&packs).position(|pair| !taken(pair)) {
-        Some(step) => Err(format!("{}手目に取れないカードです", step + 1)),
-        None => Ok(packs),
+    let mut packs = Vec::new();
+    let mut taken = Vec::new();
+    for (step, &n) in picks.iter().enumerate() {
+        let (pack, card) = (draft::offer(t, &taken), pick(n)?);
+        let fits = card.map_or(pack.is_empty(), |c| pack.contains(&c));
+        if !fits && !t.packs[step].is_empty() {
+            return Err(format!("{}手目に取れないカードです", step + 1));
+        }
+        packs.push(pack);
+        taken.push(card);
     }
+    packs.push(draft::offer(t, &taken));
+    Ok(packs)
 }
 
 /// 今のパックの候補ごとの見込み。どの候補も上限の回数まで試す。
 fn outlook(t: &Table, picks: &[i64]) -> Result<String, String> {
     let packs = seen(t, picks)?;
     let mut picker = Picker::new(SAMPLES, Some(t.number));
-    for (pack, &card) in packs.iter().zip(picks) {
-        picker.take(pack, Card::try_from(card).ok());
+    for (pack, &n) in packs.iter().zip(picks) {
+        picker.take(pack, pick(n)?);
     }
     let pack = &packs[picks.len()];
     if pack.is_empty() {
@@ -294,5 +340,40 @@ mod tests {
         let win = win.trim_end_matches('}');
         let scored = answer(&format!("score {deck}")).unwrap();
         assert!(scored.starts_with(&format!("{{{win},")), "{win}: {scored}");
+    }
+
+    /// 番号の代わりにピックとパックを渡しても、同じ卓になる。途中までのものと、記録の欠けたものも渡せる。
+    #[test]
+    fn takes_a_draft_outside_the_site() {
+        let t = table(3).unwrap();
+        let words = |cards: &[Card]| list(cards).replace(['[', ']'], "").replace(',', " ");
+        let given = |picks: &str, packs: &[Vec<Card>]| {
+            let turns = picks.split_whitespace().count();
+            let packs = packs.iter().map(|p| format!("{} {}", p.len(), words(p)));
+            format!("-1 {turns} {picks} {}", packs.collect::<Vec<_>>().join(" "))
+        };
+        let whole = given(&words(&t.picks), &t.packs);
+        let win = |table: &str| {
+            let best = answer(&format!("best {table}")).unwrap();
+            best.split("\"picks\"").next().unwrap().to_string()
+        };
+        assert_eq!(win("3"), win(&whole));
+        // 利用者と違うカードを取る
+        let mut other = String::new();
+        for _ in 0..TURNS - 1 {
+            let pack = answer(&format!("pack 3 {other}")).unwrap();
+            assert_eq!(pack, answer(&format!("pack {whole} {other}")).unwrap());
+            let last = pack.trim_matches(['[', ']']).rsplit(',').next().unwrap();
+            other += &format!(" {}", if last.is_empty() { "-1" } else { last });
+        }
+        // 3手目のパックと、5手目に取ったカードが分からないまま、12手目のパックを比べる
+        let mut packs = t.packs[..12].to_vec();
+        packs[2].clear();
+        let mut picks: Vec<String> = t.picks[..11].iter().map(Card::to_string).collect();
+        picks[4] = "-1".to_string();
+        let picks = picks.join(" ");
+        let rows = answer(&format!("outlook {} {picks}", given(&picks, &packs))).unwrap();
+        assert!(rows.starts_with("[["), "{rows}");
+        assert!(answer(&format!("best {}", given(&picks, &packs))).is_err());
     }
 }

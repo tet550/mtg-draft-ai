@@ -14,7 +14,7 @@ MTG Arena の Star Trek (TRK) のドラフトとシールドを、17Lands の公
 | ピック（先読み） | 取ったカードと今のパックから、候補を順位付けする | [pick.md](docs/pick.md) | [方式の比較](archive/pick_methods.md)、[検証](archive/pick_validation.md) |
 | シールドの最高デッキ | 17Lands の実際のシールドのプールから組める、推定勝率の最も高いデッキを探す | [sealed.md](docs/sealed.md) | [検証](archive/sealed.md) |
 | サイト | ブラウザで自分でドラフトかシールドをし、デッキを組んで採点する | [web.md](docs/web.md) | - |
-| MTG Arena との同期 | Arena でドラフトしている間、今のパックの勝率とピック率を、手前に出る小窓に表示する | [arena_sync.md](docs/arena_sync.md) | - |
+| MTG Arena との同期 | Arena でドラフトしている間、今のパックのAI予想、勝率、ピック率を、手前に出る小窓に表示する | [arena_sync.md](docs/arena_sync.md) | - |
 
 ## デッキ評価関数
 
@@ -80,7 +80,7 @@ main が変わるたびに、[GitHub Pages に公開](docs/web.md#github-pages-�
 
 ## MTG Arena との同期
 
-Mac の MTG Arena でドラフトしている間、今のパックの勝率とピック率を、いつも手前に出る小窓に表示します。取り終わったら、そのカードのまま、サイトの画面でデッキを組み、採点できます。Arena が書き出すログを読むだけで、Arena の操作はしません。
+Mac の MTG Arena でドラフトしている間、今のパックのAI予想、勝率、ピック率を、いつも手前に出る小窓に表示します。取り終わったら、そのカードのまま、サイトの画面でデッキを組み、採点して、ピックを振り返れます。Arena が書き出すログを読むだけで、Arena の操作はしません。
 
 ```sh
 # Python 3.11以降。追加パッケージ不要。ブラウザが開く

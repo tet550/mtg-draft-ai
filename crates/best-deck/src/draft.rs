@@ -20,9 +20,21 @@ pub fn wheel(table: &Table, step: usize, card: Card) -> Vec<Card> {
     rest
 }
 
+/// 卓で席0が picks まで取ったあとに見るパック。
+///
+/// 各ラウンドの1〜8手目は実測のパック、9〜14手目は8手前に取ったカードによる wheel のパック。8手前に取ったカードが
+/// 分からなければ（None）、実測のまま。
+pub fn offer(table: &Table, picks: &[Option<Card>]) -> Vec<Card> {
+    let step = picks.len();
+    let first = (step % PACK_SIZE >= FIRST).then(|| picks[step - SEATS]);
+    match first.flatten() {
+        Some(card) => wheel(table, step - SEATS, card),
+        None => table.packs[step].clone(),
+    }
+}
+
 /// 卓で席0が choose(手番, パック) の位置のカードを取ったときの、手番ごとのピック。
 ///
-/// 各ラウンドの1〜8手目は実測のパック、9〜14手目は8手前に取ったカードによる wheel のパックから取る。
 /// パックが空の手番（6手目に、14手目に戻ってくるはずの1枚を取ったときの14手目）のピックは None。
 pub fn draft(table: &Table, choose: impl FnMut(usize, &[Card]) -> usize) -> Vec<Option<Card>> {
     resume(table, Vec::with_capacity(TURNS), choose)
@@ -35,12 +47,7 @@ pub fn resume(
     mut choose: impl FnMut(usize, &[Card]) -> usize,
 ) -> Vec<Option<Card>> {
     for step in picks.len()..TURNS {
-        let pack = if step % PACK_SIZE < FIRST {
-            table.packs[step].clone()
-        } else {
-            let first = picks[step - SEATS].expect("初めて見るパックは空にならない");
-            wheel(table, step - SEATS, first)
-        };
+        let pack = offer(table, &picks);
         picks.push((!pack.is_empty()).then(|| pack[choose(step, &pack)]));
     }
     picks
