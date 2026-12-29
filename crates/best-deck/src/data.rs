@@ -35,7 +35,8 @@ pub struct CardInfo {
     pub cmc: f64,
 }
 
-pub struct ThemeModel {
+/// 点数と、平均的なデッキでの値。
+pub struct Item {
     pub points: f64,
     pub mean: f64,
 }
@@ -56,11 +57,13 @@ pub struct Model {
     pub cards: Vec<Option<f64>>,
     pub stuck_points: f64,
     pub stuck_usual: [f64; 4],
+    /// 3色以上の色が要るデッキ（タッチを含む）の点数。
+    pub third: Item,
     pub lands: [f64; 4],
     /// W, U, B, R, G の順。
     pub heavy: [f64; 5],
     /// winrate::THEMES の順。
-    pub themes: [ThemeModel; 5],
+    pub themes: [Item; 5],
     pub colors: Vec<ColorModel>,
 }
 
@@ -212,14 +215,14 @@ fn load_model(cards: &[CardInfo]) -> Result<Model, String> {
     for (slot, color) in heavies.iter_mut().zip(winrate::COLORS.chars()) {
         *slot = heavy.get(&color.to_string())?.number()?;
     }
-    let themes = json.get("themes")?;
-    let theme = |k: usize| -> Result<ThemeModel, String> {
-        let t = themes.get(THEMES[k].0)?;
-        Ok(ThemeModel {
-            points: t.get("points")?.number()?,
-            mean: t.get("mean")?.number()?,
+    let item = |value: &Json| -> Result<Item, String> {
+        Ok(Item {
+            points: value.get("points")?.number()?,
+            mean: value.get("mean")?.number()?,
         })
     };
+    let themes = json.get("themes")?;
+    let theme = |k: usize| themes.get(THEMES[k].0).and_then(item);
     let mut colors = Vec::new();
     for (name, c) in json.get("colors")?.entries()? {
         colors.push(ColorModel {
@@ -237,6 +240,7 @@ fn load_model(cards: &[CardInfo]) -> Result<Model, String> {
         cards: by_card(json.get("cards")?)?,
         stuck_points: stuck.get("points")?.number()?,
         stuck_usual: four(stuck.get("usual")?)?,
+        third: item(json.get("third")?)?,
         lands: four(json.get("lands")?)?,
         heavy: heavies,
         themes: [theme(0)?, theme(1)?, theme(2)?, theme(3)?, theme(4)?],

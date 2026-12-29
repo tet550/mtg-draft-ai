@@ -62,10 +62,10 @@ def short(size, sources, draws, need):
     return sum(comb(sources, k) * comb(size - sources, draws - k) for k in range(need)) / comb(size, draws)
 
 
-def main_colors(ids, cards):
-    """主な色: その色のマナ（混成を除く）を必要とするカードが4枚以上ある色。17Landsの区分と99.6%一致する。"""
+def main_colors(ids, cards, least=4):
+    """主な色: その色のマナ（混成を除く）を必要とするカードが least 枚以上ある色。4枚なら17Landsの区分と99.6%一致する。"""
     count = Counter(color for i in ids for color in cards[i]["needs"] if len(color) == 1)
-    return "".join(c for c in "WUBRG" if count[c] >= 4)
+    return "".join(c for c in "WUBRG" if count[c] >= least)
 
 
 def land_terms(lands, average):
@@ -77,8 +77,8 @@ def land_terms(lands, average):
 def features(ids, cards):
     """デッキの特徴。枚数は40枚換算。
 
-    色マナが遅れてもそろわず出せない見込みの枚数、土地の枚数、土地以外の平均マナ総量、重いカードの枚数、
-    テーマごとの見返りと素材の枚数。
+    色マナが遅れてもそろわず出せない見込みの枚数、3色以上の色が要るか（タッチを含む）、土地の枚数、
+    土地以外の平均マナ総量、重いカードの枚数、テーマごとの見返りと素材の枚数。
     """
     size, count = len(ids), Counter(ids)
     lands = [(set(cards[i]["sources"]), n) for i, n in count.items() if cards[i]["land"]]
@@ -96,7 +96,7 @@ def features(ids, cards):
     turns = [cards[i]["turn"] for i in ids if not cards[i]["land"]]
     average = sum(turns) / max(1, len(turns))
     # 範囲の外は試合が少ないため、土地は13枚・20枚、重いカードは1枚・8枚と同じ扱いにする。
-    return [stuck, min(20, max(13, (size - len(turns)) * 40 / size)), average,
+    return [stuck, len(main_colors(ids, cards, 1)) >= 3, min(20, max(13, (size - len(turns)) * 40 / size)), average,
             min(8, max(1, sum(turn >= HEAVY for turn in turns) * 40 / size)), *themes]
 
 
@@ -135,11 +135,13 @@ def evaluate(ids, cards, model):
     total = sum(points.get(i, 0) for i in ids) * 40 / len(ids)
     out = [("カードの点数", total - model["deck_mean"] - own["mean"], ""),
            ("色の組", own["points"], "".join(COLORS[c] for c in colors))]
-    stuck, lands, average, heavy, *themes = features(ids, kinds)
+    stuck, third, lands, average, heavy, *themes = features(ids, kinds)
     by_land = lambda p, lands: p[0] + sum(a * b for a, b in zip(p[1:], land_terms(lands, average)))
     usual = by_land(model["stuck"]["usual"], lands)  # 土地の枚数と平均マナ総量が同じデッキの平均
-    out.append(("色の出やすさ", model["stuck"]["points"] * (stuck - usual),
-                f"色マナがそろわず出せない見込み {stuck:.1f}枚（土地の枚数と重さが同じデッキの平均 {usual:.1f}枚）"))
+    out.append(("色の出やすさ", model["stuck"]["points"] * (stuck - usual)
+                + model["third"]["points"] * (third - model["third"]["mean"]),
+                f"色マナがそろわず出せない見込み {stuck:.1f}枚（土地の枚数と重さが同じデッキの平均 {usual:.1f}枚）"
+                f"{'・3色以上' if third else ''}"))
     worth = by_land(model["lands"], lands)
     out.append(("土地の枚数", worth, f"40枚換算 {lands:.1f}枚・土地以外の平均マナ総量 {average:.1f}"
                 f"（最後の1枚の価値 {worth - by_land(model['lands'], lands - 1):+.1f}点）"))

@@ -26,7 +26,7 @@ PAIRS = ["WU", "UB", "BR", "RG", "WG", "WB", "UR", "BG", "WR", "UG"]
 COMBOS = PAIRS + list("WUBRG")  # 色ごとの補正をする組: 2色10組と単色。3色以上は、補正しても予測が改善しない
 CARD_SHRINK, COMBO_SHRINK = 6000, 1000  # 色の組ごとの、カードの点数のずれと、組全体の差を0へ寄せる強さ
 HEAVY_SHRINK = 10000  # 重いカード1枚あたりの、色ごとの差を0へ寄せる強さ
-LAND = slice(2, 5)  # デッキ全体の要素のうち、土地の枚数の項（land_terms）の位置
+LAND = slice(3, 6)  # デッキ全体の要素のうち、土地の枚数の項（land_terms）の位置
 
 
 def read(name):
@@ -97,7 +97,7 @@ def fit():
     count = np.array([np.bincount(ids, minlength=len(cards)) / len(ids) for ids in decks])[:, scored]
     raw = np.array([features(ids, kinds) for ids in decks])
     # 引きの違いから求めた土地の価値（land_terms の係数）。行ごとに分割を1つずつ除き、最後の行は全試合を使う。
-    land_worth = land_points(states(games, decks, land), raw[deck, 2], np.array([fold != k for k in range(11)], float)) / 100
+    land_worth = land_points(states(games, decks, land), raw[deck, 3], np.array([fold != k for k in range(11)], float)) / 100
     main = [main_colors(ids, kinds) for ids in decks]
     combo = np.array([(COMBOS + [colors]).index(colors) for colors in main])  # 組の番号。補正をしないデッキは最後の番号
     # 組ごとの補正の出発点。単色は試合が少ないため、その色を含む2色4組の平均から始める。
@@ -106,14 +106,14 @@ def fit():
         start[p, :len(PAIRS)] = [(color in pair) / 4 for pair in PAIRS]
     # 平均的なデッキは、ドラフトの試合の平均とする。推定勝率の基準になる。
     played = np.bincount(deck, form == 0, len(decks))
-    payoff, member = raw[:, 4::2], raw[:, 5::2]
+    payoff, member = raw[:, 5::2], raw[:, 6::2]
     typical = (played @ (payoff * member)) / (played @ payoff)  # 見返りを採用したデッキの、素材の平均枚数
-    center = np.average(raw[:, 0], weights=played)
-    heavy = np.array([np.average(raw[combo == p, 3], weights=played[combo == p]) for p in range(len(start))])
+    center, third = np.average(raw[:, :2], axis=0, weights=played)
+    heavy = np.array([np.average(raw[combo == p, 4], weights=played[combo == p]) for p in range(len(start))])
     share = np.array([[(c in colors) / max(1, len(colors)) for c in "WUBRG"] for colors in main])
-    # デッキ全体の要素: 全体の平均、色の出やすさ、土地、シナジー、色の組、色ごとの重いカード
-    whole = np.column_stack([np.ones(len(decks)), raw[:, 0] - center, *land_terms(raw[:, 1], raw[:, 2]),
-                             payoff * (member - typical), start[combo], share * (raw[:, 3] - heavy[combo])[:, None]])
+    # デッキ全体の要素: 全体の平均、色の出やすさ、3色以上か、土地、シナジー、色の組、色ごとの重いカード
+    whole = np.column_stack([np.ones(len(decks)), raw[:, :2] - [center, third], *land_terms(raw[:, 2], raw[:, 3]),
+                             payoff * (member - typical), start[combo], share * (raw[:, 4] - heavy[combo])[:, None]])
     shared = LAND.stop + len(THEMES)  # 色によらない要素の数。カードの点数を求めるときも、これらの影響を除く
     whole_penalty = np.r_[0, np.ones(shared - 1), np.full(len(COMBOS), COMBO_SHRINK), np.full(5, HEAVY_SHRINK)]
     in_sealed = np.bincount(deck, form, len(decks)) > 0  # 形式による平均の差は、デッキ全体の要素とは別に除く
@@ -196,7 +196,7 @@ def fit():
     # 推定に使っていないドラフトとシールドでの当たり具合。区分の偏りが小さい50試合以上のプレイヤーで測る。
     tests = [(kept >= KEPT["50"]) & (form == k) for k in range(len(FORMATS))]
     guesses = {}
-    for name, *stage in (("カードの点数だけ", 1), ("+ 色の出やすさ", 2), ("+ 土地の枚数", LAND.stop), ("+ シナジー", shared),
+    for name, *stage in (("カードの点数だけ", 1), ("+ 色の出やすさ", LAND.start), ("+ 土地の枚数", LAND.stop), ("+ シナジー", shared),
                          ("+ 色の組", shared + len(COMBOS), True), ("+ マナカーブ", whole.shape[1], True)):
         guess = guesses[name] = np.zeros(len(games))
         for k in range(10):
@@ -247,7 +247,7 @@ def fit():
     by_land = lambda p, mean: list(map(number, [mean - np.average(whole[:, LAND] @ p, weights=played), *p]))
     model = {"average": number(average[0] * 100), "deck_mean": number(40 * usual @ points),
              "cards": {cards[i]["name"]: number(p) for i, p in zip(scored, points)},
-             "stuck": {"points": number(part[1]), "usual": by_land(follow[:, 1], center)},
+             "stuck": {"points": number(part[1]), "usual": by_land(follow[:, 1], center)}, "third": item(part[2], third),
              "lands": by_land(part[LAND] + part[1] * follow[:, 1], 0),
              "heavy": {color: number(p) for color, p in zip("WUBRG", part[-5:])},
              "themes": {t: item(p, m) for t, p, m in zip(THEMES, part[LAND.stop:], typical)}, "colors": {}}

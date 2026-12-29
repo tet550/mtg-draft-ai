@@ -5,7 +5,7 @@
 
 use crate::data::{Card, DECK, POOL, data, pool};
 use crate::pyrandom::PyRandom;
-use crate::search::{AVERAGE, CHEAP, CREATURES, HEAVY, PENALTY, THEME_LIMITS};
+use crate::search::{AVERAGE, CASTABLE, CHEAP, CREATURES, HEAVY, PENALTY, THEME_LIMITS};
 use crate::winrate::{self, NAMED};
 use crate::{columns, outline};
 
@@ -13,8 +13,6 @@ use crate::{columns, outline};
 const SPELLS: (usize, usize) = (23, 24);
 /// 主な色の数の下限。主な色が1色のデッキは、シールドの実際のデッキの0.2%しかなく、推定勝率が当てにならない。
 const MAIN: f64 = 2.0;
-/// 色マナがそろう見込みがこれより低いカードは入れない。
-const CASTABLE: f64 = 0.5;
 // 焼きなましの設定
 const ROUNDS: usize = 20; // 初めからやり直す回数
 const STEPS: usize = 50_000; // 1回の焼きなましで、変えてみる回数
@@ -197,6 +195,7 @@ impl Search {
         let mut win = m.average + points - m.deck_mean - own.mean
             + own.points
             + m.stuck_points * (stuck - by_land(&m.stuck_usual))
+            + m.third.points * ((colors.count_ones() >= 3) as u8 as f64 - m.third.mean)
             + by_land(&m.lands)
             + slope * (heavy.clamp(1.0, 8.0) - own.heavy);
         off += outside(creatures, CREATURES)

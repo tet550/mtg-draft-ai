@@ -74,7 +74,7 @@ def best_by_lands(job):
         while DECKS[0] <= lands + more <= DECKS[-1]:
             lands += more
             out[lands], ids = improve(swap(ids, more)[1])
-    return features(first, TRAITS)[2], *(out[n] for n in DECKS)
+    return features(first, TRAITS)[3], *(out[n] for n in DECKS)
 
 
 def effects(x, y, drafts):
@@ -93,7 +93,7 @@ def main():
     rng = random.Random(0)
     games, decks, _ = load(["ドラフト"])
     count = np.array([np.bincount(ids, minlength=len(CARDS)) for ids in decks])
-    average = np.array([features(ids, TRAITS)[2] for ids in decks])
+    average = np.array([features(ids, TRAITS)[3] for ids in decks])
     lands = count @ LAND
     known, own = [], []  # 評価関数の値から土地の枚数を除いた分と、呪文の点数の平均
     for ids in decks:

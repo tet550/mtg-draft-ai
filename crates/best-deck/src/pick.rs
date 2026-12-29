@@ -6,7 +6,7 @@
 use crate::data::{self, Card, PACK_SIZE, TURNS, Table, data, table, tables};
 use crate::draft::{self, SEATS, WHEEL};
 use crate::pyrandom::PyRandom;
-use crate::search::{COMBOS, estimate::estimate};
+use crate::search::estimate::{COMBOS, estimate};
 use crate::winrate::{self, color_bit};
 use crate::{columns, list, outline, pool_deck, solve};
 use std::collections::HashMap;
@@ -547,6 +547,23 @@ pub fn row(number: usize, samples: usize) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 決まった取り方で取ったカードでは、見積もりは、ほとんどの卓で pool_deck の推定勝率と同じになる。
+    #[test]
+    fn estimate_is_close_to_pool_deck() {
+        let close = (0..20).filter(|&number| {
+            let mut base = Base::new();
+            let picks = draft::draft(&table(number).unwrap(), |_, pack| {
+                let i = base.choose(pack);
+                base.take(pack[i]);
+                i
+            });
+            let cards: Vec<Card> = picks.into_iter().flatten().collect();
+            pool_deck(&cards).is_ok_and(|(_, win)| (estimate(&cards) - win).abs() < 0.1)
+        });
+        let close = close.count();
+        assert!(close > 16, "20卓のうち{close}卓");
+    }
 
     #[test]
     fn parse_reads_picks_and_pack() {

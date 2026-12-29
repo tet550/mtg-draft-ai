@@ -22,8 +22,6 @@ use search::{Choice, Search, State};
 /// 卓の最高デッキと、その計画どおりのピック。
 pub struct Best {
     pub table: Table,
-    pub colors: &'static str,
-    pub lands: usize,
     pub win: f64,
     /// 基本土地を含む40枚のカードID。
     pub deck: Vec<Card>,
@@ -87,7 +85,7 @@ pub fn solve(table: Table) -> Result<Best, String> {
     cards.sort_unstable();
     let checks = [
         ("計画したカードがデッキと一致しません", planned == cards),
-        ("構成の範囲に入るデッキがありません", state.off == 0.0),
+        ("条件に合うデッキがありません", state.off == 0.0),
         (
             "主な色が違います",
             winrate::main_colors(&deck) == s.mode.colors,
@@ -102,8 +100,6 @@ pub fn solve(table: Table) -> Result<Best, String> {
     }
     Ok(Best {
         table,
-        colors: s.mode.colors,
-        lands: s.mode.lands,
         win: state.win,
         deck,
         picks,
@@ -113,7 +109,7 @@ pub fn solve(table: Table) -> Result<Best, String> {
 
 /// 取ったカードだけで組める最高デッキ（基本土地を含む40枚のカードID）と推定勝率。条件と探し方は卓の最高デッキと同じ。
 ///
-/// ほかの取り方と最高デッキを比べるのに使う。主な色が1〜2色の40枚のデッキか、構成の範囲に入るデッキを組めなければエラー。
+/// ほかの取り方と最高デッキを比べるのに使う。条件に合うデッキを組めなければエラー。
 pub fn pool_deck(picks: &[Card]) -> Result<(Vec<Card>, f64), String> {
     let count = data::data().cards.len();
     if let Some(card) = picks.iter().find(|&&c| c as usize >= count) {
@@ -125,18 +121,21 @@ pub fn pool_deck(picks: &[Card]) -> Result<(Vec<Card>, f64), String> {
         .collect();
     let (s, state) = search::search(&options, 0)?;
     if state.off != 0.0 {
-        return Err("取ったカードでは、構成の範囲に入るデッキを組めません".to_string());
+        return Err("取ったカードでは、条件に合うデッキを組めません".to_string());
     }
     Ok((s.mode.ids(&state.cards, state.split), state.win))
 }
 
-/// デッキの主な色、土地の枚数、基本土地の内訳の表示。
+/// デッキの色、土地の枚数、基本土地の内訳の表示。
 fn outline(deck: &[Card]) -> String {
     let d = data::data();
-    let colors: String = winrate::main_colors(deck)
-        .chars()
-        .map(|c| ["白", "青", "黒", "赤", "緑"][winrate::COLORS.find(c).unwrap()])
-        .collect();
+    let (main, used) = (winrate::main_colors(deck), winrate::colors(deck, 1));
+    let name = |c| ["白", "青", "黒", "赤", "緑"][winrate::COLORS.find(c).unwrap()];
+    let mut colors: String = main.chars().map(name).collect();
+    if used.len() > main.len() {
+        let touch = used.chars().filter(|&c| !main.contains(c)).map(name);
+        colors.extend(std::iter::once("タッチ").chain(touch));
+    }
     let basics: Vec<String> = winrate::counter(deck)
         .into_iter()
         .filter(|(c, _)| d.basic.contains(c))

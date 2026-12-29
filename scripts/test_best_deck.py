@@ -25,8 +25,8 @@ class BestDeckTest(unittest.TestCase):
     def test_score_matches_deck_winrate(self):
         rng, compared = random.Random(0), 0
         visits = b.visits(self.tables[1])
-        for colors in ("WU", "G"):
-            mode = b.Mode({c for v in visits for c in v.pack}, colors, 16)
+        for colors in ("WU", "G", "UBR"):
+            mode = b.Mode({c for v in visits for c in v.pack}, colors, "", 16)
             for _ in range(30):
                 cards = rng.choices(mode.spells, k=mode.size) + rng.sample(mode.nonbasic, min(2, len(mode.nonbasic)))
                 win, _, split = mode.score(*mode.total(cards))
@@ -34,7 +34,7 @@ class BestDeckTest(unittest.TestCase):
                 if main_colors(ids, {i: b.TRAITS[i] for i in ids}) == colors:
                     self.assertAlmostEqual(win, evaluate(ids, b.CARDS, b.MODEL)[0], places=9)
                     compared += 1
-        self.assertGreater(compared, 20)
+        self.assertGreater(compared, 40)
 
 
 if __name__ == "__main__":

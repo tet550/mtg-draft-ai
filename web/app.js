@@ -263,7 +263,8 @@ function advance() {
     const best = engine('deck', pool().map(x => x.card.id)).deck;
     const count = list => COLORS.map(c => [c, sum(list.map(card => (needs(card).some(n => n === c) ? 1 : 0)))]);
     const top = count(best ? best.map(id => cards[id]) : pool().map(x => x.card)).sort((a, b) => b[1] - a[1]);
-    for (const [color, n] of top.slice(0, 2)) if (n) toggleColor(color, true);
+    // 多い2色のほか、組めるデッキで4枚以上のカードに要る色も、初めから入れる
+    top.forEach(([color, n], k) => { if (k < 2 ? n : best && n > 3) toggleColor(color, true); });
     show('deck');
   } else {
     render();
@@ -575,7 +576,8 @@ function renderScore() {
   const { ids } = deck(), { mode, table, picks } = state, mine = own[mode];
   report = { mine: { deck: ids, win: engine('score', ids).win }, open: new Set() };
   if (mode === 'draft') {
-    report.same = engine('deck', pool().map(x => x.card.id));
+    const same = engine('deck', pool().map(x => x.card.id));
+    report.same = same.win > report.mine.win ? same : report.mine; // 探さない4色以上のデッキなどが、見つかった最善を上回ることがある
     for (let turn = 0; turn < TURNS; turn++) if (picks[turn] >= 0) outlook(turn, 3);
   }
   // シェアされた結果では、自分の遊びが途中か同じ番号なら、そこに戻る。ほかは、同じ番号を始める

@@ -8,15 +8,15 @@ pub mod estimate;
 use crate::data::{Card, DECK, data};
 use crate::draft::Visit;
 use crate::pyrandom::PyRandom;
-use crate::winrate::{Key, NAMED, THEMES, color_bit, py_sum};
+use crate::winrate::{COLORS, Key, NAMED, THEMES, color_bit, py_sum};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-/// 主な色: 単色5つと2色10組。
-pub const COMBOS: [&str; 15] = [
-    "W", "U", "B", "R", "G", "WU", "WB", "WR", "WG", "UB", "UR", "UG", "BR", "BG", "RG",
-];
+/// デッキの色の数の上限。主な色（その色のマナが要るカードが4枚以上ある色）と、タッチの色を合わせて数える。
+const COLORED: u32 = 3;
+/// タッチの色のマナが要るカードの枚数の上限。
+const TOUCH: usize = 3;
 /// 土地の枚数。
 pub const LANDS: [usize; 2] = [16, 17];
 // 構成の範囲（docs/deck_winrate.md の、実際の40枚デッキの9割）。土地以外のカードで数える。
@@ -24,6 +24,8 @@ pub(crate) const CREATURES: (f64, f64) = (11.0, 18.0);
 pub(crate) const CHEAP: (f64, f64) = (6.0, 14.0); // マナ総量2以下
 pub(crate) const HEAVY: (f64, f64) = (1.0, 7.0); // マナ総量5以上
 pub(crate) const AVERAGE: (f64, f64) = (2.5, 3.7); // マナ総量の平均
+/// 色マナがそろう見込みがこれより低いカードは入れない。
+pub(crate) const CASTABLE: f64 = 0.5;
 /// テーマの見返りの枚数と、見返りを入れたときの素材の数の上限（winrate::THEMES の順）。
 pub(crate) const THEME_LIMITS: [(f64, f64); 5] = [
     (4.0, 15.0),
@@ -33,12 +35,18 @@ pub(crate) const THEME_LIMITS: [(f64, f64); 5] = [
     (4.0, 11.0),
 ];
 // 探索の設定
-pub(crate) const PENALTY: f64 = 100.0; // 構成の範囲から1枚外れるごとに推定勝率から引く値
+pub(crate) const PENALTY: f64 = 100.0; // 条件から1枚外れるごとに推定勝率から引く値
+const NEAR: f64 = 5.0; // 初期デッキの見積もりが最高からこの範囲の組だけを探す
 const MARGIN: f64 = 1.0; // 見積もりがこれより下がる変更は確かめない
 const TOP: usize = 3; // 呪文の枚数が変わる変更は、訪問ごとに見積もりの上位この数だけ組にする
-const GAP: f64 = 1.5; // 山登りの結果が最高からこの範囲の組と、構成の範囲に入らなかった組だけ、さらに探す
+const GAP: f64 = 0.75; // 山登りの結果が最高からこの範囲の組と、条件に合わなかった組だけ、さらに探す
 const KICKS: usize = 50; // 揺さぶりの回数
 const STRENGTHS: [usize; 3] = [2, 3, 4]; // 揺さぶりで取り方を変える訪問の数
+// 3色のデッキで調べる基本土地の配分: 主な色どうしの差の上限と、タッチの色の枚数の上限。2色まではすべて調べる。
+const SPREAD: usize = 6;
+const SPLASH: usize = 5;
+/// 入れないカード（CASTABLE）の色マナがそろわない見込みに足す値。和のうち見込みの分より大きいので、和から枚数が分かる。
+const UNCAST: f64 = 100.0;
 const NONE: u32 = u32::MAX;
 
 /// Python の max(a, b): b が大きいときだけ b。
@@ -155,16 +163,17 @@ struct Counts {
     count: Vec<usize>,
 }
 
-/// 主な色（1〜2色）と土地の枚数を決めたときの、使えるカードと推定勝率の計算。
+/// 主な色、タッチの色、土地の枚数を決めたときの、使えるカードと推定勝率の計算。
 ///
 /// 基本土地の色の配分は、色マナが最もそろう配分を選ぶ。
 pub struct Mode {
-    pub colors: &'static str,
+    /// 主な色。
+    pub colors: String,
+    /// デッキの色。主な色、タッチの色の順。
+    used: Vec<char>,
+    bits: [u8; 3],
     pub lands: usize,
     pub size: usize,
-    two: bool,
-    first: char,
-    second: char,
     slope: f64,
     base: f64,
     per_average: f64,
@@ -188,32 +197,33 @@ pub struct Mode {
     land: Vec<bool>,
     sources: Vec<u8>,
     contrib: Vec<u128>,
-    /// 基本土地の枚数ごと・1色目の枚数ごとの、基本土地の名前の種類。
+    /// 基本土地の枚数ごとの、調べる配分（used の順の枚数）と、その基本土地の名前の種類。
+    splits: Vec<Vec<[usize; 3]>>,
     basic_names: Vec<Vec<f64>>,
+    /// 基本土地だけのときの配分のうち、値の見積もりに使うものの番号。
+    even: usize,
 }
 
 impl Mode {
     /// seen は取れるカードID（昇順で重複なし）。
-    pub fn new(seen: &[Card], colors: &'static str, lands: usize) -> Result<Mode, String> {
+    pub fn new(seen: &[Card], colors: &str, touch: &str, lands: usize) -> Result<Mode, String> {
         let d = data();
         let m = &d.model;
-        let own = m
-            .color(colors)
-            .ok_or(format!("deck_model.json に色の組 {colors} がありません"))?;
+        let own = m.color(colors).unwrap_or(m.others());
         let more = lands as f64 - 17.0;
-        let mask = colors.chars().fold(0, |bits, c| bits | color_bit(c));
-        let slope = py_sum(
-            colors
-                .chars()
-                .map(|c| m.heavy[crate::winrate::COLORS.find(c).unwrap()]),
-        ) / colors.len() as f64;
+        let used: Vec<char> = colors.chars().chain(touch.chars()).collect();
+        let bits = std::array::from_fn(|k| used.get(k).map_or(0, |&c| color_bit(c)));
+        let mask = bits[0] | bits[1] | bits[2];
+        let slope =
+            py_sum(colors.chars().map(|c| m.heavy[COLORS.find(c).unwrap()])) / colors.len() as f64;
         // 平均マナ総量によらない部分の合計と、平均マナ総量が1増えるごとの値。
         let (worth, usual) = (&m.lands, &m.stuck_usual);
         let base = m.average - m.deck_mean - own.mean + own.points - slope * own.heavy
             + worth[0]
             + worth[1] * more
             + worth[2] * (more * more)
-            - m.stuck_points * (usual[0] + usual[1] * more + usual[2] * (more * more));
+            - m.stuck_points * (usual[0] + usual[1] * more + usual[2] * (more * more))
+            + m.third.points * ((used.len() >= 3) as u8 as f64 - m.third.mean);
         let per_average = more * (worth[3] - m.stuck_points * usual[3]);
         let traits = &d.traits;
         let castable = |c: Card| {
@@ -227,7 +237,7 @@ impl Mode {
             .copied()
             .filter(|&c| !traits[c as usize].land && castable(c))
             .collect();
-        // 起動型能力のコストの色がすべて主な色で、色マナを出すなら主な色を1色以上出す土地（best_deck.py の usable）。
+        // 起動型能力のコストの色がすべてデッキの色で、色マナを出すならデッキの色を1色以上出す土地（best_deck.py の usable）。
         let usable = |c: Card| {
             let t = &traits[c as usize];
             t.uses & !mask == 0 && (t.sources == 0 || t.sources & mask != 0)
@@ -246,9 +256,9 @@ impl Mode {
         if keys.len() > 20 {
             return Err("色マナの記号の種類が多すぎます".to_string());
         }
-        // 特徴: 点数、ターン、重いカード、クリーチャー、2マナ以下、マナ総量、主な色ごとの必要なカード、
+        // 特徴: 点数、ターン、重いカード、クリーチャー、2マナ以下、マナ総量、デッキの色ごとの必要なカード、
         // テーマごとの見返りと素材、基本土地の配分ごとの色マナがそろわない見込み。
-        let pay = 6 + colors.len();
+        let pay = 6 + used.len();
         let mem = pay + THEMES.len();
         let stk = mem + THEMES.len();
         let mut slots = vec![NONE; d.cards.len()];
@@ -272,7 +282,7 @@ impl Mode {
                 flag(card.cmc <= 2.0) * spell,
                 card.cmc * spell,
             ]);
-            fixed.extend(colors.chars().map(|color| {
+            fixed.extend(used.iter().map(|&color| {
                 flag(
                     !t.land
                         && t.needs
@@ -312,25 +322,26 @@ impl Mode {
                 })
             })
             .collect();
-        let two = colors.len() == 2;
-        let basic_names = (0..=lands)
-            .map(|basics| {
-                if two {
-                    (0..=basics)
-                        .map(|j| (j > 0) as u8 as f64 + (j < basics) as u8 as f64)
-                        .collect()
-                } else {
-                    vec![(basics > 0) as u8 as f64]
-                }
-            })
+        let (mains, touches) = (colors.len(), touch.len());
+        let splits: Vec<Vec<[usize; 3]>> = (0..=lands).map(|n| splits(mains, touches, n)).collect();
+        let names = |split: &[usize; 3]| split.iter().filter(|&&n| n > 0).count() as f64;
+        let basic_names = splits
+            .iter()
+            .map(|s| s.iter().map(names).collect())
             .collect();
+        // タッチの色は3枚ずつ、主な色は残りを等分した枚数。割り切れない分は前の色に足す。
+        let even = std::array::from_fn(|k| match k {
+            k if k < mains => (lands - 3 * touches + mains - 1 - k) / mains,
+            k if k < used.len() => 3,
+            _ => 0,
+        });
+        let even = splits[lands].iter().position(|split| *split == even);
         Ok(Mode {
-            colors,
+            colors: colors.to_string(),
+            used,
+            bits,
             lands,
             size: DECK - lands,
-            two,
-            first: colors.chars().next().unwrap(),
-            second: colors.chars().last().unwrap(),
             slope,
             base,
             per_average,
@@ -348,7 +359,9 @@ impl Mode {
             land,
             sources,
             contrib,
+            splits,
             basic_names,
+            even: even.ok_or("基本土地を等分した配分がありません")?,
         })
     }
 
@@ -380,42 +393,42 @@ impl Mode {
 
     /// 基本土地以外の土地の組（重複を含む。枚数は土地の枚数以下）に対する色源の数。
     fn counts(&self, lands: &[Card]) -> Counts {
-        let basics = self.lands - lands.len();
-        let splits = if self.two { basics + 1 } else { 1 };
-        let mut count = Vec::with_capacity(self.keys.len() * splits);
+        let splits = &self.splits[self.lands - lands.len()];
+        let mut count = Vec::with_capacity(self.keys.len() * splits.len());
         for key in &self.keys {
             let n = lands
                 .iter()
                 .filter(|&&c| self.sources[self.slot(c)] & key.bits != 0)
                 .count();
-            let (first, second) = (
-                key.text.contains(self.first),
-                key.text.contains(self.second) && self.first != self.second,
+            let own = self.bits.map(|color| (key.bits & color != 0) as usize);
+            count.extend(
+                splits
+                    .iter()
+                    .map(|split| n + own[0] * split[0] + own[1] * split[1] + own[2] * split[2]),
             );
-            for j in 0..splits {
-                let j = if self.two { j } else { basics };
-                count.push(n + if first { j } else { 0 } + if second { basics - j } else { 0 });
-            }
         }
-        Counts { splits, count }
+        Counts {
+            splits: splits.len(),
+            count,
+        }
     }
 
-    /// 番号 slot のカードの、基本土地の配分 j での色マナがそろわない見込み。
+    /// 番号 slot のカードの、基本土地の配分 j での色マナがそろわない見込み。入れないカードなら UNCAST を足す。
     fn stuck(&self, slot: usize, counts: &Counts, j: usize) -> f64 {
         let d = data();
         let mut castable = 1.0;
         for &(k, n) in &self.needs[slot] {
             castable *= 1.0 - d.short40(counts.count[k * counts.splits + j], self.draws[slot], n);
         }
-        1.0 - castable
+        1.0 - castable + if castable < CASTABLE { UNCAST } else { 0.0 }
     }
 
-    /// 番号 slot のカードを1枚入れたときの値の見積もり。テーマと構成の範囲は見ず、基本土地は半分ずつとする。
+    /// 番号 slot のカードを1枚入れたときの値の見積もり。テーマと構成の範囲は見ず、基本土地の配分は even とする。
     fn worth(&self, slot: usize, counts: &Counts) -> f64 {
         let f = self.fixed_row(slot);
         f[0] + self.per_average * f[1] / self.size as f64
             + self.slope * f[2]
-            + data().model.stuck_points * self.stuck(slot, counts, counts.splits / 2)
+            + data().model.stuck_points * self.stuck(slot, counts, self.even)
     }
 
     /// 基本土地の配分ごとの、カードごとの色マナがそろわない見込みの表。
@@ -431,7 +444,7 @@ impl Mode {
         }
     }
 
-    /// (推定勝率, 構成の範囲から外れた枚数, 基本土地の1色目の枚数)。
+    /// (推定勝率, 条件から外れた枚数, 基本土地の配分の番号)。
     fn score(&self, total: &[f64], names: usize, count: usize) -> (f64, f64, usize) {
         let m = &data().model;
         let kinds = &self.basic_names[self.lands - count];
@@ -444,14 +457,23 @@ impl Mode {
                 (split, best) = (j, value);
             }
         }
+        let uncast = (total[self.stk + split] / UNCAST) as i32 as f64; // 入れないカードの枚数
         let (heavy, size) = (total[2], self.size as f64);
         let mut win = self.base
             + total[0]
             + self.per_average * (total[1] / size - 3.0)
-            + best
+            + (best - coef * (UNCAST * uncast))
             + self.slope * heavy.clamp(1.0, 8.0)
             - named * kinds[split];
-        let colors: f64 = py_sum((0..self.colors.len()).map(|i| max(0.0, 4.0 - total[6 + i])));
+        let mains = self.colors.len();
+        let mut colors = 0.0;
+        for (i, &n) in total[6..self.pay].iter().enumerate() {
+            colors += if i < mains {
+                max(0.0, 4.0 - n)
+            } else {
+                max(max(0.0, 1.0 - n), n - TOUCH as f64)
+            };
+        }
         let mut off = max(max(0.0, CREATURES.0 - total[3]), total[3] - CREATURES.1)
             + max(max(0.0, CHEAP.0 - total[4]), total[4] - CHEAP.1)
             + max(max(0.0, HEAVY.0 - heavy), heavy - HEAVY.1)
@@ -459,7 +481,8 @@ impl Mode {
                 max(0.0, AVERAGE.0 * size - total[5]),
                 total[5] - AVERAGE.1 * size,
             )
-            + colors;
+            + colors
+            + uncast;
         for (t, (theme, &(payoffs, members))) in m.themes.iter().zip(&THEME_LIMITS).enumerate() {
             let payoff = total[self.pay + t];
             let member = if t == NAMED {
@@ -478,13 +501,42 @@ impl Mode {
     pub fn ids(&self, cards: &[Card], split: usize) -> Vec<Card> {
         let basic = &data().basic;
         let basics = self.lands - cards.iter().filter(|&&c| self.is_land(c)).count();
-        let first = if self.two { split } else { basics };
-        let color = |c: char| basic[crate::winrate::COLORS.find(c).unwrap()];
         let mut ids = cards.to_vec();
-        ids.extend(std::iter::repeat_n(color(self.first), first));
-        ids.extend(std::iter::repeat_n(color(self.second), basics - first));
+        for (&color, n) in self.used.iter().zip(self.splits[basics][split]) {
+            let color = basic[COLORS.find(color).unwrap()];
+            ids.extend(std::iter::repeat_n(color, n));
+        }
         ids
     }
+}
+
+/// デッキの色の組: 主な色とタッチの色。
+fn roles() -> Vec<(String, String)> {
+    let names = |bits: u32| -> String {
+        let colors = COLORS.chars().enumerate();
+        colors
+            .filter(|(k, _)| bits >> k & 1 != 0)
+            .map(|(_, c)| c)
+            .collect()
+    };
+    let used = (1..32u32).filter(|used| used.count_ones() <= COLORED);
+    let split = |used: u32| (1..=used).filter(move |main| main & !used == 0);
+    used.flat_map(|used| split(used).map(move |main| (main, used & !main)))
+        .map(|(main, touch)| (names(main), names(touch)))
+        .collect()
+}
+
+/// 主な色 mains 色とタッチの色 touches 色のデッキの、基本土地 basics 枚の調べる配分（色ごとの枚数）。
+fn splits(mains: usize, touches: usize, basics: usize) -> Vec<[usize; 3]> {
+    let used = mains + touches;
+    let all = (0..=basics).flat_map(|a| (0..=basics - a).map(move |b| [a, b, basics - a - b]));
+    all.filter(|split| {
+        let (main, touch) = split[..used].split_at(mains);
+        let spread = main.iter().max().unwrap() - main.iter().min().unwrap();
+        split[used..].iter().all(|&n| n == 0)
+            && (used < 3 || spread <= SPREAD && touch.iter().all(|&n| n <= SPLASH))
+    })
+    .collect()
 }
 
 /// Python 3.12 以降の sum() と同じ補正つきの和（1列ぶん）。
@@ -631,10 +683,10 @@ impl Move {
     }
 }
 
-/// 探索用の値（推定勝率 − 範囲外の罰則）、推定勝率、範囲外の枚数、基本土地の1色目の枚数。
+/// 探索用の値（推定勝率 − 罰則）、推定勝率、条件から外れた枚数、基本土地の配分の番号。
 type Value = (f64, f64, f64, usize);
 
-/// 主な色と土地の枚数を決めたときの探索。呪文の枚数を保ったまま、1〜3訪問の取り方を変えて推定勝率を上げる。
+/// 主な色、タッチの色、土地の枚数を決めたときの探索。呪文の枚数を保ったまま、1〜3訪問の取り方を変えて推定勝率を上げる。
 pub struct Search {
     pub mode: Mode,
     pub options: Vec<Vec<Choice>>,
@@ -1155,62 +1207,70 @@ impl Search {
         state
     }
 
-    /// 初期デッキ: カードごとの値の和が最大になる取り方（動的計画法）。テーマと構成の範囲は見ない。
-    pub fn initial(&self) -> Option<Vec<usize>> {
+    /// 初期デッキ: カードごとの値の和が最大になる取り方（動的計画法）と、その推定勝率の見積もり。
+    /// テーマと構成の範囲は見ないが、タッチの色ごとのカードの枚数（1〜TOUCH 枚）は守る。組めなければ None。
+    pub fn initial(&self) -> Option<(f64, Vec<usize>)> {
         let mode = &self.mode;
-        let counts = mode.counts(&[]);
-        let mut value = vec![None; mode.spells.len() + mode.nonbasic.len()];
+        let (counts, mains) = (mode.counts(&[]), mode.colors.len());
+        // 枚数の組を1つの整数にする: 呪文の枚数 × unit + タッチの色ごとの枚数（8進の1桁ずつ。TOUCH を超えた桁は over と重なる）
+        let touches = mode.used.len() - mains;
+        let unit = 1usize << (3 * touches);
+        let over: usize = (0..touches).map(|k| 4 << (3 * k)).sum();
+        let mut value = vec![None; mode.spells.len() + mode.nonbasic.len()]; // 呪文ごとの、値と、増える枚数
         for &c in &mode.spells {
             let slot = mode.slot(c);
-            value[slot] = Some(mode.worth(slot, &counts));
+            let needs = &mode.fixed_row(slot)[6 + mains..mode.pay];
+            let touch: usize = (0..touches).map(|k| (needs[k] as usize) << (3 * k)).sum();
+            value[slot] = Some((mode.worth(slot, &counts), unit + touch));
         }
-        let size = mode.size;
-        let mut best = vec![f64::NEG_INFINITY; size + 1]; // 呪文の枚数ごとの値の和の最大
+        let mut best = vec![f64::NEG_INFINITY; (mode.size + 1) * unit]; // 枚数の組ごとの、値の和の最大
         best[0] = 0.0;
         let mut back = Vec::new();
         for (v, options) in self.options.iter().enumerate() {
-            let mut top = [
-                (0.0, Some(self.empty[v])),
-                (f64::NEG_INFINITY, None),
-                (f64::NEG_INFINITY, None),
-            ];
+            let mut top = vec![(0, 0.0, self.empty[v])]; // 増える枚数ごとの、値の和が最大の取り方
             for (j, o) in options.iter().enumerate() {
-                let cards = o.cards();
-                if !cards.is_empty() && cards.iter().all(|&c| value[mode.slot(c)].is_some()) {
-                    let sum = py_sum(cards.iter().map(|&c| value[mode.slot(c)].unwrap()));
-                    if sum > top[cards.len()].0 {
-                        top[cards.len()] = (sum, Some(j));
-                    }
+                let cards = || o.cards().iter().map(|&c| value[mode.slot(c)]);
+                if o.len == 0 || cards().any(|c| c.is_none()) {
+                    continue;
+                }
+                let gain = py_sum(cards().flatten().map(|c| c.0));
+                let step = cards().flatten().map(|c| c.1).sum::<usize>();
+                match top.iter_mut().find(|t| t.0 == step) {
+                    Some(t) if gain > t.1 => *t = (step, gain, j),
+                    Some(_) => {}
+                    None => top.push((step, gain, j)),
                 }
             }
-            let mut new = vec![f64::NEG_INFINITY; size + 1];
-            let mut arg = vec![None; size + 1];
-            for (k, &total) in best.iter().enumerate() {
-                for (n, &(gain, j)) in top.iter().enumerate() {
-                    if let Some(j) = j
-                        && k + n <= size
-                        && total + gain > new[k + n]
-                    {
-                        new[k + n] = total + gain;
-                        arg[k + n] = Some((k, j));
+            let mut new = vec![f64::NEG_INFINITY; best.len()];
+            let mut arg = vec![(0, 0); best.len()];
+            for (n, &total) in best.iter().enumerate() {
+                if total == f64::NEG_INFINITY {
+                    continue; // ここまでの訪問では作れない枚数
+                }
+                for &(step, gain, j) in &top {
+                    let to = n + step;
+                    if to & over == 0 && to < new.len() && total + gain > new[to] {
+                        new[to] = total + gain;
+                        arg[to] = (n as u32, j as u32);
                     }
                 }
             }
             best = new;
             back.push(arg);
         }
-        if best[size] == f64::NEG_INFINITY {
-            return None;
-        }
+        let fits =
+            |n: &usize| (0..touches).all(|k| n >> (3 * k) & 7 != 0) && best[*n] > f64::NEG_INFINITY;
+        let ends = (mode.size * unit..best.len()).filter(fits);
+        let mut n = ends.reduce(|a, b| if best[b] > best[a] { b } else { a })?;
+        let guess = mode.base - mode.per_average * 3.0 + best[n];
         let mut pick = Vec::with_capacity(back.len());
-        let mut k = size;
         for arg in back.iter().rev() {
-            let (previous, j) = arg[k].unwrap();
-            k = previous;
-            pick.push(j);
+            let (previous, j) = arg[n];
+            n = previous as usize;
+            pick.push(j as usize);
         }
         pick.reverse();
-        Some(pick)
+        Some((guess, pick))
     }
 
     /// 揺さぶり: いくつかの訪問の取り方を無作為に変え、呪文の枚数を戻す。戻せないか、土地が多すぎれば None。
@@ -1255,7 +1315,8 @@ impl Search {
     }
 }
 
-/// 訪問ごとの取り方から組める最高デッキ。すべての主な色と土地の枚数の組で山登りし、上位の組だけ揺さぶりとテーマの入れ替えを加える。
+/// 訪問ごとの取り方から組める最高デッキ。主な色、タッチの色、土地の枚数の組のうち、見積もりの高いものだけで山登りし、
+/// その上位の組だけ揺さぶりとテーマの入れ替えを加える。
 pub fn search(options: &[Vec<Choice>], seed: i64) -> Result<(Search, State), String> {
     let mut rng = PyRandom::new(seed);
     let mut seen: Vec<Card> = options
@@ -1265,18 +1326,23 @@ pub fn search(options: &[Vec<Choice>], seed: i64) -> Result<(Search, State), Str
         .collect();
     seen.sort_unstable();
     seen.dedup();
-    let mut found: Vec<(Search, State)> = Vec::new();
-    for colors in COMBOS {
+    let mut starts = Vec::new();
+    for (colors, touch) in roles() {
         for lands in LANDS {
-            let mut s = Search::new(Mode::new(&seen, colors, lands)?, options);
-            if let Some(pick) = s.initial() {
-                let state = s.climb(pick);
-                found.push((s, state));
-            }
+            let s = Search::new(Mode::new(&seen, &colors, &touch, lands)?, options);
+            starts.extend(s.initial().map(|(guess, pick)| (guess, pick, s)));
         }
     }
-    if found.is_empty() {
-        return Err("主な色が1〜2色の40枚のデッキを組めるだけのカードがありません".to_string());
+    starts.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let highest = starts.first().map(|start| start.0);
+    let highest = highest.ok_or("3色までの40枚のデッキを組めるだけのカードがありません")?;
+    let mut found: Vec<(Search, State)> = Vec::new();
+    for (guess, pick, mut s) in starts {
+        if guess < highest - NEAR && found.iter().any(|(_, state)| state.off == 0.0) {
+            break;
+        }
+        let state = s.climb(pick);
+        found.push((s, state));
     }
     let top = found
         .iter()

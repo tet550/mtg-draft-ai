@@ -19,24 +19,31 @@ from fetch_trk import PACK_SIZE, PACKS as ROUNDS, SEATS
 DECK = 40
 FIRST = SEATS  # ラウンドごとに、初めて見るパックの数
 WHEEL = PACK_SIZE - SEATS  # ラウンドの1〜6手目に見るパックは、8手後にもう一度回ってくる
-COMBOS = [*"WUBRG", *(a + b for i, a in enumerate("WUBRG") for b in "WUBRG"[i + 1:])]  # 主な色: 単色5つと2色10組
+COLORED = 3  # デッキの色の数の上限。主な色（その色のマナが要るカードが4枚以上ある色）と、タッチの色を合わせて数える
+TOUCH = 3  # タッチの色のマナが要るカードの枚数の上限
 LANDS = (16, 17)  # 土地の枚数
 # 構成の範囲（docs/deck_winrate.md の、実際の40枚デッキの9割）。土地以外のカードで数える。
 CREATURES = (11, 18)
 CHEAP = (6, 14)  # マナ総量2以下
 HEAVY = (1, 7)  # マナ総量5以上
 AVERAGE = (2.5, 3.7)  # マナ総量の平均
+CASTABLE = 0.5  # 色マナがそろう見込みがこれより低いカードは入れない
 # テーマの見返りの枚数と、見返りを入れたときの素材の数の上限（decks.csv.gz の40枚デッキの95%）。
 # テーマの点数は見返り × 素材の積で増えるため、実際のデッキにないほど重ねると過大に出る。
 THEME_LIMITS = {"アーティファクト・クリーチャー": (4, 15), "クリーチャーでない呪文": (3, 14), "クリンゴン": (1, 10),
                 "ジレンマ": (2, 10), "ストレンジ・ニュー・ワールド": (4, 11)}
 # 探索の設定
-PENALTY = 100  # 構成の範囲から1枚外れるごとに推定勝率から引く値
+PENALTY = 100  # 条件から1枚外れるごとに推定勝率から引く値
+NEAR = 5.0  # 初期デッキの見積もりが最高からこの範囲の組だけを探す
 MARGIN = 1.0  # 見積もりがこれより下がる変更は確かめない
 TOP = 3  # 呪文の枚数が変わる変更は、訪問ごとに見積もりの上位この数だけ組にする
-GAP = 1.5  # 山登りの結果が最高からこの範囲の組と、構成の範囲に入らなかった組だけ、さらに探す
+GAP = 0.75  # 山登りの結果が最高からこの範囲の組と、条件に合わなかった組だけ、さらに探す
 KICKS = 50  # 揺さぶりの回数
 STRENGTHS = (2, 3, 4)  # 揺さぶりで取り方を変える訪問の数
+# 3色のデッキで調べる基本土地の配分: 主な色どうしの差の上限と、タッチの色の枚数の上限。2色まではすべて調べる。
+SPREAD, SPLASH = 6, 5
+# 入れないカード（CASTABLE）の色マナがそろわない見込みに足す値。和のうち見込みの分より大きいので、和から枚数が分かる。
+UNCAST = 100
 
 CARDS, NAMES, MODEL = load_model()
 TRAITS = [traits(c) for c in CARDS]
@@ -126,35 +133,56 @@ class Features(dict):
 
     def __missing__(self, card):
         needs = TRAITS[card]["needs"].items()
-        self[card] = self.fixed[card] + [
-            1 - math.prod(1 - short(DECK, self.count[k][j], DRAWS[card], n) for k, n in needs) for j in range(self.splits)]
+        castable = [math.prod(1 - short(DECK, self.count[k][j], DRAWS[card], n) for k, n in needs) for j in range(self.splits)]
+        self[card] = self.fixed[card] + [1 - x + (UNCAST if x < CASTABLE else 0) for x in castable]
         return self[card]
 
 
+def roles():
+    """デッキの色の組: 主な色とタッチの色。"""
+    for bits in range(1, 32):
+        if bits.bit_count() <= COLORED:
+            for main in range(1, bits + 1):
+                if not main & ~bits:
+                    yield tuple("".join(c for k, c in enumerate("WUBRG") if x >> k & 1) for x in (main, bits & ~main))
+
+
+def splits(mains, touches, basics):
+    """主な色 mains 色とタッチの色 touches 色のデッキの、基本土地 basics 枚の調べる配分（色ごとの枚数）。"""
+    out = []
+    for head in itertools.product(range(basics + 1), repeat=mains + touches - 1):
+        split = (*head, basics - sum(head))
+        main, touch = split[:mains], split[mains:]
+        if split[-1] >= 0 and (len(split) < 3 or max(main) - min(main) <= SPREAD and all(n <= SPLASH for n in touch)):
+            out.append(split)
+    return out
+
+
 class Mode:
-    """主な色（1〜2色）と土地の枚数を決めたときの、使えるカードと推定勝率の計算。
+    """主な色、タッチの色、土地の枚数を決めたときの、使えるカードと推定勝率の計算。
 
     推定勝率は deck_winrate.evaluate と同じ式を、カードごとの特徴の和から計算する。
     基本土地の色の配分は、色マナが最もそろう配分を選ぶ。
     """
 
-    def __init__(self, seen, colors, lands):
+    def __init__(self, seen, colors, touch, lands):
         """seen は取れるカードID。"""
-        self.colors, self.lands, self.size = colors, lands, DECK - lands
-        own, more = MODEL["colors"][colors], lands - 17
-        stuck, worth = MODEL["stuck"], MODEL["lands"]
+        self.colors, self.used, self.lands, self.size = colors, colors + touch, lands, DECK - lands
+        own, more = MODEL["colors"].get(colors, MODEL["colors"]["他"]), lands - 17
+        stuck, worth, third = MODEL["stuck"], MODEL["lands"], MODEL["third"]
         self.slope = sum(MODEL["heavy"][c] for c in colors) / len(colors)
         # 平均マナ総量によらない部分の合計と、平均マナ総量が1増えるごとの値。
         self.base = (MODEL["average"] - MODEL["deck_mean"] - own["mean"] + own["points"] - self.slope * own["heavy"]
                      + worth[0] + worth[1] * more + worth[2] * more ** 2
-                     - stuck["points"] * (stuck["usual"][0] + stuck["usual"][1] * more + stuck["usual"][2] * more ** 2))
+                     - stuck["points"] * (stuck["usual"][0] + stuck["usual"][1] * more + stuck["usual"][2] * more ** 2)
+                     + third["points"] * ((len(self.used) >= 3) - third["mean"]))
         self.per_average = more * (worth[3] - stuck["points"] * stuck["usual"][3])
         self.spells = sorted(c for c in seen if not TRAITS[c]["land"] and self.castable(c))
         self.nonbasic = sorted(c for c in seen if TRAITS[c]["land"] and c not in BASIC_ID.values() and self.usable(c))
         self.keys = sorted({k for c in self.spells for k in TRAITS[c]["needs"]})
-        # 特徴: 点数、ターン、重いカード、クリーチャー、2マナ以下、マナ総量、主な色ごとの必要なカード、
+        # 特徴: 点数、ターン、重いカード、クリーチャー、2マナ以下、マナ総量、デッキの色ごとの必要なカード、
         # テーマごとの見返りと素材、基本土地の配分ごとの色マナがそろわない見込み。
-        self.pay = 6 + len(colors)
+        self.pay = 6 + len(self.used)
         self.mem = self.pay + len(THEME)
         self.stk = self.mem + len(THEME)
         self.fixed = {}
@@ -164,23 +192,27 @@ class Mode:
             points = MODEL["cards"][name] + own["cards"].get(name, 0) if name in MODEL["cards"] else 0.0
             self.fixed[c] = [points, *(x * spell for x in (t["turn"], t["turn"] >= 5, CREATURE[c], card["cmc"] <= 2,
                                                           card["cmc"])),
-                             *(spell and color in t["needs"] for color in colors), *t["payoff"], *t["member"]]
+                             *(spell and color in t["needs"] for color in self.used), *t["payoff"], *t["member"]]
         self.cache, self.by_lands = {}, {}
-        # 基本土地の枚数ごと・1色目の枚数ごとの、基本土地の名前の種類。
-        self.basic_names = [[(j > 0) + (j < basics) for j in range(basics + 1)] if len(colors) == 2 else [int(basics > 0)]
-                            for basics in range(lands + 1)]
+        # 基本土地の枚数ごとの、調べる配分（used の順の枚数）と、その基本土地の名前の種類。
+        self.splits = [splits(len(colors), len(touch), basics) for basics in range(lands + 1)]
+        self.basic_names = [[sum(n > 0 for n in split) for split in splits] for splits in self.splits]
+        # 基本土地だけのときの配分のうち、値の見積もりに使うもの: タッチの色は3枚ずつ、主な色は残りを等分した枚数。
+        # 割り切れない分は前の色に足す。
+        mains, rest = len(colors), lands - 3 * len(touch)
+        self.even = self.splits[lands].index((*((rest + mains - 1 - k) // mains for k in range(mains)), *[3] * len(touch)))
 
     def castable(self, card):
-        return all(set(key) & set(self.colors) for key in TRAITS[card]["needs"])
+        return all(set(key) & set(self.used) for key in TRAITS[card]["needs"])
 
     def usable(self, land):
-        """起動型能力のコストの色がすべて主な色で、色マナを出すなら主な色を1色以上出す土地か。
+        """起動型能力のコストの色がすべてデッキの色で、色マナを出すならデッキの色を1色以上出す土地か。
 
-        評価関数は能力やマナに要る色を見ずに点数を足すので、デッキの色では使えない土地（主な色にない色で起動する
+        評価関数は能力やマナに要る色を見ずに点数を足すので、デッキの色では使えない土地（デッキにない色で起動する
         異常現象の土地など）を除く。
         """
         t = TRAITS[land]
-        return set(t["uses"]) <= set(self.colors) and (not t["sources"] or bool(set(t["sources"]) & set(self.colors)))
+        return set(t["uses"]) <= set(self.used) and (not t["sources"] or bool(set(t["sources"]) & set(self.used)))
 
     def vectors(self, lands):
         """基本土地以外の土地の組に対する、カードごとの特徴。色源の数が同じ組は同じ値を共有する。"""
@@ -190,11 +222,10 @@ class Mode:
             sources = [sum(bool(set(TRAITS[c]["sources"]) & set(k)) for c in lands) for k in self.keys]
             signature = (basics, *sources)
             if signature not in self.cache:
-                first, second = self.colors[0], self.colors[-1]
-                split = range(basics + 1) if len(self.colors) == 2 else [basics]
-                count = {k: [n + (j if first in k else 0) + (basics - j if second in k and first != second else 0)
-                             for j in split] for k, n in zip(self.keys, sources)}
-                self.cache[signature] = Features(self.fixed, count, len(split))
+                splits = self.splits[basics]
+                count = {k: [n + sum(m for color, m in zip(self.used, split) if color in k) for split in splits]
+                         for k, n in zip(self.keys, sources)}
+                self.cache[signature] = Features(self.fixed, count, len(splits))
             self.by_lands[key] = self.cache[signature]
         return self.by_lands[key]
 
@@ -205,18 +236,20 @@ class Mode:
         return [sum(col) for col in zip(*(table[c] for c in cards))], len(set(lands)), len(lands)
 
     def score(self, total, names, count):
-        """(推定勝率, 構成の範囲から外れた枚数, 基本土地の1色目の枚数)。"""
+        """(推定勝率, 条件から外れた枚数, 基本土地の配分の番号)。"""
         kinds, coef = self.basic_names[self.lands - count], MODEL["stuck"]["points"]
         named = THEME[NAMED]["points"] * total[self.pay + NAMED]
         values = [coef * s + named * k for s, k in zip(total[self.stk:], kinds)]
         split = values.index(max(values))
+        uncast = int(total[self.stk + split] / UNCAST)  # 入れないカードの枚数
         heavy, size = total[2], self.size
-        win = (self.base + total[0] + self.per_average * (total[1] / size - 3) + values[split]
+        win = (self.base + total[0] + self.per_average * (total[1] / size - 3) + (values[split] - coef * (UNCAST * uncast))
                + self.slope * min(8, max(1, heavy)) - named * kinds[split])
         off = (max(0, CREATURES[0] - total[3], total[3] - CREATURES[1]) + max(0, CHEAP[0] - total[4], total[4] - CHEAP[1])
                + max(0, HEAVY[0] - heavy, heavy - HEAVY[1])
                + max(0, AVERAGE[0] * size - total[5], total[5] - AVERAGE[1] * size)
-               + sum(max(0, 4 - total[6 + i]) for i in range(len(self.colors))))
+               + sum(max(0, 4 - n) if i < len(self.colors) else max(0, 1 - n, n - TOUCH)
+                     for i, n in enumerate(total[6:self.pay])) + uncast)
         for t, (theme, (payoffs, members)) in enumerate(zip(THEME, LIMITS)):
             payoff = total[self.pay + t]
             member = names + kinds[split] if t == NAMED else total[self.mem + t]
@@ -227,8 +260,7 @@ class Mode:
     def ids(self, cards, split):
         """deck_winrate に渡すカードIDのリスト（基本土地を含む40枚）。"""
         basics = self.lands - sum(TRAITS[c]["land"] for c in cards)
-        first = split if len(self.colors) == 2 else basics
-        return [*cards, *[BASIC_ID[self.colors[0]]] * first, *[BASIC_ID[self.colors[-1]]] * (basics - first)]
+        return [*cards, *(BASIC_ID[color] for color, n in zip(self.used, self.splits[basics][split]) for _ in range(n))]
 
 
 def choices(table):
@@ -260,7 +292,7 @@ class State:
 
 
 class Search:
-    """主な色と土地の枚数を決めたときの探索。呪文の枚数を保ったまま、1〜3訪問の取り方を変えて推定勝率を上げる。"""
+    """主な色、タッチの色、土地の枚数を決めたときの探索。呪文の枚数を保ったまま、1〜3訪問の取り方を変えて推定勝率を上げる。"""
 
     def __init__(self, mode, options):
         self.mode = mode
@@ -271,7 +303,7 @@ class Search:
         self.ban = None  # 見返りを使わせないテーマ
 
     def value(self, total, names, count):
-        """(探索用の値, 推定勝率, 範囲外の枚数, 基本土地の1色目の枚数)。探索用の値は推定勝率から範囲外の罰則を引いたもの。"""
+        """(探索用の値, 推定勝率, 条件から外れた枚数, 基本土地の配分の番号)。探索用の値は推定勝率から罰則を引いたもの。"""
         if count > self.mode.lands:
             return -math.inf, -math.inf, math.inf, 0
         win, off, split = self.mode.score(total, names, count)
@@ -377,35 +409,45 @@ class Search:
         return state
 
     def initial(self):
-        """初期デッキ: カードごとの値の和が最大になる取り方（動的計画法）。テーマと構成の範囲は見ない。"""
-        mode = self.mode
+        """初期デッキ: カードごとの値の和が最大になる取り方（動的計画法）と、その推定勝率の見積もり。
+
+        テーマと構成の範囲は見ないが、タッチの色ごとのカードの枚数（1〜TOUCH 枚）は守る。組めなければ None。
+        """
+        mode, mains = self.mode, len(self.mode.colors)
         table, coef = mode.vectors([]), MODEL["stuck"]["points"]
-        value = {}
+        # 枚数の組を1つの整数にする: 呪文の枚数 × unit + タッチの色ごとの枚数（8進の1桁ずつ。TOUCH を超えた桁は over と重なる）
+        places = [8 ** k for k in range(len(mode.used) - mains)]
+        unit, over = 8 ** len(places), 4 * sum(places)
+        value = {}  # 呪文ごとの、値と、増える枚数
         for c in mode.spells:
             f = table[c]
-            value[c] = (f[0] + mode.per_average * f[1] / mode.size + mode.slope * f[2]
-                        + coef * f[mode.stk + table.splits // 2])
-        best = [0.0] + [-math.inf] * mode.size  # 呪文の枚数ごとの値の和の最大
-        back = []
+            value[c] = (f[0] + mode.per_average * f[1] / mode.size + mode.slope * f[2] + coef * f[mode.stk + mode.even],
+                        unit + sum(place * need for place, need in zip(places, f[6 + mains:mode.pay])))
+        best, back = {0: (0.0,)}, []  # 枚数の組ごとの、値の和の最大（と、その取り方）
         for v, options in enumerate(self.options):
-            top = [(0.0, self.index[v][()]), (-math.inf, None), (-math.inf, None)]
+            top = {0: (0.0, self.index[v][()])}  # 増える枚数ごとの、値の和が最大の取り方
             for j, o in enumerate(options):
-                if o and all(c in value for c in o) and sum(map(value.get, o)) > top[len(o)][0]:
-                    top[len(o)] = (sum(map(value.get, o)), j)
-            new, arg = [-math.inf] * (mode.size + 1), [None] * (mode.size + 1)
-            for k, total in enumerate(best):
-                for n, (gain, j) in enumerate(top):
-                    if j is not None and k + n <= mode.size and total + gain > new[k + n]:
-                        new[k + n], arg[k + n] = total + gain, (k, j)
+                if o and all(c in value for c in o):
+                    gain, step = (sum(column) for column in zip(*map(value.get, o)))
+                    if step not in top or gain > top[step][0]:
+                        top[step] = gain, j
+            new = {}
+            for n, (total, *_) in sorted(best.items()):
+                for step, (gain, j) in top.items():
+                    to = n + step
+                    if not to & over and to < (mode.size + 1) * unit and (to not in new or total + gain > new[to][0]):
+                        new[to] = total + gain, n, j
             best = new
-            back.append(arg)
-        if best[-1] == -math.inf:
+            back.append(new)
+        ends = [n for n in sorted(best) if n >= mode.size * unit and all(n // place % 8 for place in places)]
+        if not ends:
             return None
-        pick, k = [], mode.size
-        for arg in reversed(back):
-            k, j = arg[k]
+        n = max(ends, key=lambda n: best[n][0])
+        guess, pick = mode.base - mode.per_average * 3 + best[n][0], []
+        for new in reversed(back):
+            _, n, j = new[n]
             pick.append(j)
-        return pick[::-1]
+        return guess, pick[::-1]
 
     def kick(self, pick, rng):
         """揺さぶり: いくつかの訪問の取り方を無作為に変え、呪文の枚数を戻す。戻せないか、土地が多すぎれば None。"""
@@ -428,22 +470,31 @@ class Search:
 
 
 def search(options, seed):
-    """訪問ごとの取り方から組める最高デッキ。すべての主な色と土地の枚数の組で山登りし、上位の組だけ揺さぶりとテーマの入れ替えを加える。"""
+    """訪問ごとの取り方から組める最高デッキ。
+
+    主な色、タッチの色、土地の枚数の組のうち、見積もりの高いものだけで山登りし、その上位の組だけ揺さぶりとテーマの
+    入れ替えを加える。
+    """
     rng, seen = random.Random(seed), {c for opts in options for o in opts for c in o}
-    searches, results = {}, {}
-    for colors in COMBOS:
+    starts = []
+    for colors, touch in roles():
         for lands in LANDS:
-            s = Search(Mode(seen, colors, lands), options)
-            pick = s.initial()
-            if pick is not None:
-                searches[colors, lands], results[colors, lands] = s, s.climb(pick)
-    if not results:
-        raise ValueError("主な色が1〜2色の40枚のデッキを組めるだけのカードがありません")
-    top = max(state.key for state in results.values())
-    for key, s in searches.items():
-        if results[key].key < top - GAP and results[key].off == 0:
+            s = Search(Mode(seen, colors, touch, lands), options)
+            start = s.initial()
+            if start:
+                starts.append((*start, s))
+    if not starts:
+        raise ValueError("3色までの40枚のデッキを組めるだけのカードがありません")
+    starts.sort(key=lambda start: -start[0])
+    found = []
+    for guess, pick, s in starts:
+        if guess < starts[0][0] - NEAR and any(state.off == 0 for _, state in found):
+            break
+        found.append((s, s.climb(pick)))
+    top = max(state.key for _, state in found)
+    for k, (s, best) in enumerate(found):
+        if best.key < top - GAP and best.off == 0:
             continue
-        best = results[key]
         for _ in range(KICKS):
             pick = s.kick(best.pick, rng)
             state = s.climb(pick) if pick else best
@@ -456,9 +507,8 @@ def search(options, seed):
                 s.ban = None
                 state = s.climb(banned.pick)
                 best = state if state.key > best.key + 1e-9 else best
-        results[key] = best
-    key = max(results, key=lambda k: results[k].key)
-    return searches[key], results[key]
+        found[k] = s, best
+    return max(found, key=lambda pair: pair[1].key)
 
 
 def plan(seen, s, state):
@@ -493,7 +543,7 @@ def solve(table):
     ids = s.mode.ids(state.cards, state.split)
     kinds = {i: TRAITS[i] for i in set(ids)}
     checks = {"計画したカードがデッキと一致しません": sorted(want.values()) == sorted(state.cards),
-              "構成の範囲に入るデッキがありません": state.off == 0,
+              "条件に合うデッキがありません": state.off == 0,
               "主な色が違います": main_colors(ids, kinds) == s.mode.colors,
               "推定勝率が deck_winrate と一致しません": abs(evaluate(ids, CARDS, MODEL)[0] - state.win) < 1e-9}
     for message, ok in checks.items():
@@ -505,12 +555,11 @@ def solve(table):
 def pool_deck(picks):
     """取ったカードだけで組める最高デッキ（基本土地を含む40枚のカードID）と推定勝率。条件と探し方は卓の最高デッキと同じ。
 
-    ほかの取り方と最高デッキを比べるのに使う。None（カードを取れなかった手番）は除く。
-    主な色が1〜2色の40枚のデッキか、構成の範囲に入るデッキを組めなければ ValueError。
+    ほかの取り方と最高デッキを比べるのに使う。None（カードを取れなかった手番）は除く。条件に合うデッキを組めなければ ValueError。
     """
     s, state = search([[(), (c,)] for c in picks if c is not None], 0)
     if state.off:
-        raise ValueError("取ったカードでは、構成の範囲に入るデッキを組めません")
+        raise ValueError("取ったカードでは、条件に合うデッキを組めません")
     return s.mode.ids(state.cards, state.split), state.win
 
 
@@ -518,7 +567,8 @@ def show(table):
     mode, state, picks, want = solve(table)
     ids = mode.ids(state.cards, state.split)
     basics = Counter(NAMES[c][1] for c in ids if c in BASIC_ID.values())
-    lines = [f"卓 {table.number}（ドラフト {table.draft_id}）の最高デッキ: {''.join(COLORS[c] for c in mode.colors)}"
+    main, touch = ("".join(COLORS[c] for c in colors) for colors in (mode.colors, mode.used[len(mode.colors):]))
+    lines = [f"卓 {table.number}（ドラフト {table.draft_id}）の最高デッキ: {main}{'タッチ' + touch if touch else ''}"
              f"・土地{mode.lands}枚（基本土地 {'・'.join(f'{name} {n}枚' for name, n in basics.items())}）",
              report(ids, CARDS, NAMES, MODEL), "",
              "ピック（* はデッキに入れるカード。括弧は、17Lands の利用者が違うカードを取った手番の、利用者のカード）"]

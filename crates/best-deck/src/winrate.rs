@@ -278,6 +278,11 @@ pub fn short(size: usize, sources: usize, draws: usize, need: usize) -> f64 {
 
 /// 主な色: その色のマナ（混成を除く）を必要とするカードが4枚以上ある色。
 pub fn main_colors(ids: &[Card]) -> String {
+    colors(ids, 4)
+}
+
+/// その色のマナ（混成を除く）を必要とするカードが least 枚以上ある色。
+pub(crate) fn colors(ids: &[Card], least: usize) -> String {
     let traits = &data().traits;
     let mut count = [0; 5];
     for &i in ids {
@@ -290,7 +295,7 @@ pub fn main_colors(ids: &[Card]) -> String {
     COLORS
         .chars()
         .zip(count)
-        .filter(|&(_, n)| n >= 4)
+        .filter(|&(_, n)| n >= least)
         .map(|(c, _)| c)
         .collect()
 }
@@ -323,6 +328,8 @@ pub struct Evaluation {
 
 struct Features {
     stuck: f64,
+    /// 3色以上の色が要るか（タッチを含む）。
+    third: bool,
     lands: f64,
     average: f64,
     heavy: f64,
@@ -383,6 +390,7 @@ fn features(ids: &[Card]) -> Features {
     // 範囲の外は試合が少ないため、土地は13枚・20枚、重いカードは1枚・8枚と同じ扱いにする。
     Features {
         stuck,
+        third: colors(ids, 1).len() >= 3,
         lands: (((size - turns.len()) * 40) as f64 / size as f64).clamp(13.0, 20.0),
         average: turns.iter().sum::<usize>() as f64 / turns.len().max(1) as f64,
         heavy: ((heavy * 40) as f64 / size as f64).clamp(1.0, 8.0),
@@ -433,10 +441,12 @@ pub fn evaluate(ids: &[Card]) -> Evaluation {
     let usual = by_land(&m.stuck_usual, f.lands); // 土地の枚数と平均マナ総量が同じデッキの平均
     parts.push(Part {
         name: "色の出やすさ",
-        points: m.stuck_points * (f.stuck - usual),
+        points: m.stuck_points * (f.stuck - usual)
+            + m.third.points * (f.third as u8 as f64 - m.third.mean),
         note: format!(
-            "色マナがそろわず出せない見込み {:.1}枚（土地の枚数と重さが同じデッキの平均 {usual:.1}枚）",
-            f.stuck
+            "色マナがそろわず出せない見込み {:.1}枚（土地の枚数と重さが同じデッキの平均 {usual:.1}枚）{}",
+            f.stuck,
+            if f.third { "・3色以上" } else { "" }
         ),
     });
     let worth = by_land(&m.lands, f.lands);
