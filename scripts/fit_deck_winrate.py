@@ -1,6 +1,6 @@
-"""デッキ評価関数の点数を試合データから推定し直し、data/trk/deck_model.json に出力する（NumPyが必要）。
+"""デッキ評価関数の点数をドラフトとシールドの試合データから推定し直し、data/trk/deck_model.json に出力する（NumPyが必要）。
 
-推定に使っていないドラフトでの当たり具合も表示する。
+推定に使っていないドラフトとシールドでの当たり具合も、それぞれ表示する。
 """
 import csv
 from collections import defaultdict
@@ -14,9 +14,11 @@ import numpy as np
 from deck_winrate import DATA, MODEL, THEMES, features, land_terms, main_colors, traits
 from land_draws import land_points, states
 
+# 形式ごとの、取ったカード（シールドは開けたプール）とその列、デッキ、試合のファイル
+FORMATS = {"ドラフト": ("drafts", "picks", "decks", "games"), "シールド": ("sealed", "pool", "sealed_decks", "sealed_games")}
 # プレイヤーの勝率区分にはそのドラフト自身の結果も含まれるため、試合数の少ない人ほどデッキの差が薄まる。
 # 試合数の区分ごとの、薄まらずに残る割合（1 - 1ドラフトの試合数 / 区分の平均試合数）。
-KEPT = {"1": 0, "5": .22, "10": .72, "50": .88, "100": .96, "500": 1}
+KEPT = {"1": 0, "5": .22, "10": .72, "50": .88, "100": .96, "500": 1, "1000": 1}
 # カードの点数を、採用率から見込まれる点数へ寄せる強さ。試合数の少ないカードほど強く効く。
 # 1試合の勝敗の分散 ÷ 見込みのまわりの本当のばらつき（ドラフトを半分に分けて別々に推定した点数の共分散）から決めた。
 SHRINK = {"common": 3700, "uncommon": 1200, "rare": 420, "mythic": 420}
@@ -32,19 +34,30 @@ def read(name):
         return list(csv.DictReader(stream))
 
 
-def load():
-    """試合と、試合のあるデッキのカードID。expected は、形式・プレイヤー区分・先後が同じ試合の平均勝率。"""
-    drafts = {d["draft_id"]: (d["event_type"], d["player_games"], d["player_win_rate"]) for d in read("drafts")}
-    lists = {(d["draft_id"], d["build_index"]): list(map(int, d["cards"].split())) for d in read("decks")}
-    games, number, strata = read("games"), {}, defaultdict(list)
-    for g in games:
-        g["y"], g["player"] = int(g["won"]), (*drafts[g["draft_id"]], g["on_play"])
-        g["deck"] = number.setdefault((g["draft_id"], g["build_index"]), len(number))
-        strata[g["player"]].append(g["y"])
+def load(names=FORMATS):
+    """形式 names の試合と、試合のあるデッキのカードID、そのデッキの元になったプールのカードID。
+
+    expected は、イベント・プレイヤー区分・先後が同じ試合の平均勝率。format は形式の番号（names の順）。
+    """
+    games, decks, pools, strata = [], [], [], defaultdict(list)
+    for k, (drafts, column, lists, rounds) in enumerate(FORMATS[name] for name in names):
+        drafts = {d["draft_id"]: d for d in read(drafts)}
+        lists = {(d["draft_id"], d["build_index"]): d["cards"] for d in read(lists)}
+        number = {}
+        for g in read(rounds):
+            player = drafts[g["draft_id"]]
+            g["y"], g["format"] = int(g["won"]), k
+            g["player"] = player["event_type"], player["player_games"], player["player_win_rate"], g["on_play"]
+            g["deck"] = number.setdefault((g["draft_id"], g["build_index"]), len(decks) + len(number))
+            strata[g["player"]].append(g["y"])
+            games.append(g)
+        ids = lambda text: list(map(int, text.split()))
+        decks += [ids(lists[key]) for key in number]
+        pools += [ids(drafts[draft][column]) for draft, _ in number]
     average = {player: sum(won) / len(won) for player, won in strata.items()}
     for g in games:
         g["expected"] = average[g["player"]]
-    return games, [lists[key] for key in number]
+    return games, decks, pools
 
 
 def table(header, rows):
@@ -54,19 +67,17 @@ def table(header, rows):
 
 def fit():
     cards = json.loads((DATA / "cards.json").read_text(encoding="utf8"))
-    games, decks = load()
+    games, decks, pools = load()
     kinds = [traits(c) for c in cards]
     deck = np.array([g["deck"] for g in games])
     result = np.array([g["y"] - g["expected"] for g in games])
     drafts = np.unique([g["draft_id"] for g in games], return_inverse=True)[1]
     fold = np.array([zlib.crc32(g["draft_id"].encode()) % 10 for g in games])
     kept = np.array([KEPT[g["player"][1]] for g in games], np.float32)
+    form = np.array([g["format"] for g in games])
 
-    # 採用率: 取った枚数のうち、メインデッキに入った割合
-    picks = {d["draft_id"]: list(map(int, d["picks"].split())) for d in read("drafts")}
-    owner = {g["deck"]: g["draft_id"] for g in games}
-    picked, adopted = (np.bincount(np.concatenate(x), minlength=len(cards))
-                       for x in ([picks[owner[k]] for k in range(len(decks))], decks))
+    # 採用率: 取った枚数（シールドはプールの枚数）のうち、メインデッキに入った割合
+    picked, adopted = (np.bincount(np.concatenate(x), minlength=len(cards)) for x in (pools, decks))
 
     # 土地1枚と呪文1枚を入れ替えたデッキ（試合はない）を加える。土地の枚数につられて、ほかの要素が変わる量を調べるのに使う。
     land, rng = [k["land"] for k in kinds], random.Random(0)
@@ -93,7 +104,8 @@ def fit():
     start = np.eye(len(COMBOS) + 1, len(COMBOS))
     for p, color in enumerate("WUBRG", len(PAIRS)):
         start[p, :len(PAIRS)] = [(color in pair) / 4 for pair in PAIRS]
-    played = np.bincount(deck, minlength=len(decks))
+    # 平均的なデッキは、ドラフトの試合の平均とする。推定勝率の基準になる。
+    played = np.bincount(deck, form == 0, len(decks))
     payoff, member = raw[:, 4::2], raw[:, 5::2]
     typical = (played @ (payoff * member)) / (played @ payoff)  # 見返りを採用したデッキの、素材の平均枚数
     center = np.average(raw[:, 0], weights=played)
@@ -104,6 +116,7 @@ def fit():
                              payoff * (member - typical), start[combo], share * (raw[:, 3] - heavy[combo])[:, None]])
     shared = LAND.stop + len(THEMES)  # 色によらない要素の数。カードの点数を求めるときも、これらの影響を除く
     whole_penalty = np.r_[0, np.ones(shared - 1), np.full(len(COMBOS), COMBO_SHRINK), np.full(5, HEAVY_SHRINK)]
+    in_sealed = np.bincount(deck, form, len(decks)) > 0  # 形式による平均の差は、デッキ全体の要素とは別に除く
 
     # 土地1枚と呪文1枚の入れ替えで変わる量を land_terms の係数に直す行列と、デッキ全体の要素それぞれの係数
     swapped = slice(-len(before_swap), None)
@@ -120,9 +133,9 @@ def fit():
     x[:, size] += (seen[:, scored] @ ease - total * (count @ ease)[deck]) * 40 / total.mean()
     x *= kept[:, None]
 
-    # 見た枚数・そのうちの土地・先後が同じ試合どうしで比べ、引きの偏りや試合の長さの影響を除く。
+    # 形式・見た枚数・そのうちの土地・先後が同じ試合どうしで比べ、引きの偏りや試合の長さの影響を除く。
     land_seen = seen[:, land].sum(1).astype(int)
-    cells = [np.clip(total, 9, 26), np.minimum(land_seen, 12), [int(g["on_play"]) for g in games]]
+    cells = [np.clip(total, 9, 26), np.minimum(land_seen, 12), [int(g["on_play"]) for g in games], form]
     cell = np.unique(np.stack(cells), axis=1, return_inverse=True)[1].ravel()
     order = np.argsort(cell, kind="stable")
     starts = np.flatnonzero(np.r_[True, np.diff(cell[order]) > 0])
@@ -163,55 +176,65 @@ def fit():
             rest = b[p, :size] - a[p, :size, :n] @ points - a[p, :size, :size] @ change[p]
             change[p] += np.linalg.solve(a[p, :size, :size] + CARD_SHRINK * np.eye(size), rest)
         # 2段階目: カードの点数で説明しきれないデッキの勝率の差から、デッキ全体の要素の点数を求める。
-        guess, x = value @ points[:size] + (value * change[combo]).sum(1), whole[:, :used].copy()
+        guess = value @ points[:size] + (value * change[combo]).sum(1)
+        x = np.column_stack([whole[:, :used], in_sealed])
         if used >= LAND.stop:
             # 土地の枚数だけは、呪文と入れ替えたときの差の合計が、引きの違いから求めた土地の価値と合うように決める。
             worth = land_worth[-1 if without is None else without] - per_land @ (guess[swapped] - guess[before_swap])
             guess += whole[:, LAND] @ worth
-            x -= whole[:, LAND] @ follow[:, :used]
+            x[:, :used] -= whole[:, LAND] @ follow[:, :used]
             x[:, LAND] = 0
         m = deck_fold != without
-        part = np.linalg.solve((x[m].T * weight[m]) @ x[m] + np.diag(whole_penalty[:used]), x[m].T @ (won - weight * guess)[m])
+        shrink = np.diag(np.r_[whole_penalty[:used], 0])
+        part = np.linalg.solve((x[m].T * weight[m]) @ x[m] + shrink, x[m].T @ (won - weight * guess)[m])
         guess += x @ part
+        part = part[:used]
         if used >= LAND.stop:
             part[LAND] = worth - follow[:, :used] @ part
         return points[:size], change, part, guess
 
-    # 推定に使っていないドラフトでの当たり具合。区分の偏りが小さい50試合以上のプレイヤーで測る。
-    test = kept >= KEPT["50"]
-    margin = lambda v: 1.96 * np.sqrt((np.bincount(drafts[test], v) ** 2).sum())
-    rows, before = [], None
+    # 推定に使っていないドラフトとシールドでの当たり具合。区分の偏りが小さい50試合以上のプレイヤーで測る。
+    tests = [(kept >= KEPT["50"]) & (form == k) for k in range(len(FORMATS))]
+    guesses = {}
     for name, *stage in (("カードの点数だけ", 1), ("+ 色の出やすさ", 2), ("+ 土地の枚数", LAND.stop), ("+ シナジー", shared),
                          ("+ 色の組", shared + len(COMBOS), True), ("+ マナカーブ", whole.shape[1], True)):
-        guess = np.zeros(len(games))
+        guess = guesses[name] = np.zeros(len(games))
         for k in range(10):
             guess[fold == k] = solve(*stage, without=k)[-1][deck[fold == k]]
-        guess -= guess[test].mean()
-        g, r = (kept * guess)[test], result[test]
-        slope = (g @ r) / (g @ g)
-        gain = (r ** 2 - (r - slope * g) ** 2) / (kept[test] ** 2).mean() * 1e4
-        more = "-" if before is None else \
-            f"{(gain - before).mean():+.1f} ±{margin(gain - before - (gain - before).mean()) / len(g):.1f}"
-        top, low = (r[q].mean() * 100 for q in (guess[test] >= np.quantile(guess[test], .9),
-                                               guess[test] <= np.quantile(guess[test], .1)))
-        rows.append((name, f"{gain.mean():.1f}", more, f"{max(gain.mean(), 0) ** .5:.2f}", f"{slope:.2f}",
-                     f"{top:+.1f}", f"{low:+.1f}"))
-        before = gain
-    print(table(("使う要素", "説明できた分散", "1つ前との差", "標準偏差", "傾き", "上位10%", "下位10%"), rows))
+        for test in tests:
+            guess[test] -= guess[test].mean()
+    # 全要素を使った予測（上の繰り返しの最後）が、実際の差と同じ大きさになる倍率
+    fit = lambda test: ((kept * guess)[test] @ result[test]) / ((kept * guess)[test] @ (kept * guess)[test])
+    slope = fit(tests[0] | tests[1])
+    average = [np.mean([g["y"] for g in games if g["format"] == k]) for k in range(len(FORMATS))]
+    for name, test, mean in zip(FORMATS, tests, average):
+        margin = lambda v: 1.96 * np.sqrt((np.bincount(drafts[test], v) ** 2).sum())
+        rows, before, r = [], None, result[test]
+        for stage, guess in guesses.items():
+            g, own = (kept * guess)[test], fit(test)
+            gain = (r ** 2 - (r - own * g) ** 2) / (kept[test] ** 2).mean() * 1e4
+            more = "-" if before is None else \
+                f"{(gain - before).mean():+.1f} ±{margin(gain - before - (gain - before).mean()) / len(g):.1f}"
+            top, low = (r[q].mean() * 100 for q in (guess[test] >= np.quantile(guess[test], .9),
+                                                   guess[test] <= np.quantile(guess[test], .1)))
+            rows.append((stage, f"{gain.mean():.1f}", more, f"{max(gain.mean(), 0) ** .5:.2f}", f"{own:.2f}",
+                         f"{top:+.1f}", f"{low:+.1f}"))
+            before = gain
+        print(f"{name}（{test.sum():,}試合）\n")
+        print(table(("使う要素", "説明できた分散", "1つ前との差", "標準偏差", "傾き", "上位10%", "下位10%"), rows))
 
-    # 全要素を使った予測（上の繰り返しの最後）を10段階に分け、実際の勝率と比べる。
-    average = np.mean([g["y"] for g in games])
-    guess *= slope
-    edges = np.quantile(guess[test], np.linspace(0, 1, 11))
-    group = np.clip(np.searchsorted(edges, guess[test], side="right") - 1, 0, 9)
-    rows = []
-    for k in range(10):
-        m = group == k
-        actual = r[m].sum() / kept[test][m].sum()
-        error = margin(np.where(m, r - actual * kept[test], 0)) / kept[test][m].sum()
-        rows.append((f"{k + 1}", f"{m.sum():,}", f"{(average + guess[test][m].mean()) * 100:.1f}%",
-                     f"{(average + actual) * 100:.1f}% ±{error * 100:.1f}"))
-    print(table(("予測の順位", "試合数", "予測", "実際"), rows))
+        # 全要素を使った予測を10段階に分け、実際の勝率と比べる。
+        guess = guess * slope
+        edges = np.quantile(guess[test], np.linspace(0, 1, 11))
+        group = np.clip(np.searchsorted(edges, guess[test], side="right") - 1, 0, 9)
+        rows = []
+        for k in range(10):
+            m = group == k
+            actual = r[m].sum() / kept[test][m].sum()
+            error = margin(np.where(m, r - actual * kept[test], 0)) / kept[test][m].sum()
+            rows.append((f"{k + 1}", f"{m.sum():,}", f"{(mean + guess[test][m].mean()) * 100:.1f}%",
+                         f"{(mean + actual) * 100:.1f}% ±{error * 100:.1f}"))
+        print(table(("予測の順位", "試合数", "予測", "実際"), rows))
 
     points, change, part, _ = (v * slope * 100 for v in solve(whole.shape[1], True))
     shift = np.average((value * change[combo]).sum(1) + whole[:, shared:] @ part[shared:], weights=played)
@@ -222,7 +245,7 @@ def fit():
     # 土地が増えて色も出やすくなる分は、土地の枚数の点数に含める。色の出やすさは、土地の枚数と重さが同じデッキの平均と比べる。
     # どちらも、17枚のときの値と land_terms の係数で表す。
     by_land = lambda p, mean: list(map(number, [mean - np.average(whole[:, LAND] @ p, weights=played), *p]))
-    model = {"average": number(average * 100), "deck_mean": number(40 * usual @ points),
+    model = {"average": number(average[0] * 100), "deck_mean": number(40 * usual @ points),
              "cards": {cards[i]["name"]: number(p) for i, p in zip(scored, points)},
              "stuck": {"points": number(part[1]), "usual": by_land(follow[:, 1], center)},
              "lands": by_land(part[LAND] + part[1] * follow[:, 1], 0),

@@ -37,45 +37,41 @@ def build_engine(tables, out):
     shutil.copyfile(built, out)
 
 
-def edge(drawn, won, average):
-    """引いた試合の勝率と、全試合の平均との差（ポイント）。引いた枚数が足りなければ None。"""
-    return round(100 * (won / drawn - average), 1) if drawn >= MIN_DRAWN else None
+def read(table):
+    """data/trk の CSV の行を順に返す。"""
+    with gzip.open(DATA / f"{table}.csv.gz", "rt", encoding="utf8", newline="") as f:
+        yield from csv.DictReader(f)
 
 
-def winrates(cards):
-    """カードを初手か通常のドローで引いた試合の勝率と、全試合の平均との差（ポイント）。並びはカードID。
+def winrates(cards, table):
+    """試合 table で、カードを初手か通常のドローで引いた試合の勝率と、全試合の平均との差（ポイント）。並びはカードID。
 
     17Lands の GIH WR と同じ数え方で、2枚引けば2回と数える。基本土地と、引いた枚数が足りないカードは None。
     """
     games, drawn, won = Counter(), Counter(), Counter()
-    with gzip.open(DATA / "games.csv.gz", "rt", encoding="utf8", newline="") as f:
-        for row in csv.DictReader(f):
-            games[row["won"]] += 1
-            seen = f'{row["hand"]} {row["drawn"]}'.split()
-            drawn.update(seen)
-            if row["won"] == "1":
-                won.update(seen)
+    for row in read(table):
+        games[row["won"]] += 1
+        seen = f'{row["hand"]} {row["drawn"]}'.split()
+        drawn.update(seen)
+        if row["won"] == "1":
+            won.update(seen)
     average = games["1"] / games.total()
-    keys = [str(card["id"]) for card in cards]
-    return [None if "Basic" in card["type_line"] else edge(drawn[k], won[k], average) for k, card in zip(keys, cards)]
+    return [round(100 * (won[k] / drawn[k] - average), 1) if drawn[k] >= MIN_DRAWN and "Basic" not in card["type_line"] else None
+            for k, card in ((str(card["id"]), card) for card in cards)]
 
 
-def sealed_figures():
-    """シールドでの、カードの勝率（winrates と同じ数え方）と採用率（プールにあった枚数のうち、最初のデッキに入れた割合。%）。
+def sealed_figures(cards):
+    """シールドでの、カードの勝率（winrates）と採用率（プールにあった枚数のうち、最初のデッキに入れた割合。%）。
 
-    並びはカードID。基本土地は None。
+    並びはカードID。プールに入らない基本土地は None。
     """
-    wins = losses = 0
-    with gzip.open(DATA / "sealed.csv.gz", "rt", encoding="utf8", newline="") as f:
-        for row in csv.DictReader(f):
-            wins += int(row["wins"])
-            losses += int(row["losses"])
-    figures = []
-    with (DATA / "sealed_cards.csv").open(encoding="utf8", newline="") as f:
-        for row in csv.DictReader(f):
-            pool, deck, drawn, won = [int(row[key]) for key in ("pool", "deck", "drawn", "won")]
-            figures.append({"win": edge(drawn, won, wins / (wins + losses)), "rate": round(100 * deck / pool)} if pool else None)
-    return figures
+    pool, deck = Counter(), Counter()
+    for row in read("sealed"):
+        pool.update(row["pool"].split())
+        deck.update(row["deck"].split())
+    keys = [str(card["id"]) for card in cards]
+    return [{"win": win, "rate": round(100 * deck[k] / pool[k])} if pool[k] else None
+            for k, win in zip(keys, winrates(cards, "sealed_games"))]
 
 
 def pick_odds():
@@ -103,7 +99,7 @@ def card_rows(cards, japanese):
         return {"name": card["name"], "type": card["type_line"], "text": card["oracle_text"], "image": card["image"]}
 
     rows = []
-    figures = zip(cards, japanese, winrates(cards), pick_odds(), sealed_figures(), strict=True)
+    figures = zip(cards, japanese, winrates(cards, "games"), pick_odds(), sealed_figures(cards), strict=True)
     for card, ja, win, odds, sealed in figures:
         kind = card["type_line"]
         land = "Land" in kind
@@ -136,8 +132,7 @@ def spread(values, step):
 
 def deck_winrates(cards, model):
     """17Lands の利用者がドラフトで使ったデッキの推定勝率。"""
-    with gzip.open(DATA / "decks.csv.gz", "rt", encoding="utf8", newline="") as f:
-        return [deck_winrate.evaluate([int(c) for c in row["cards"].split()], cards, model)[0] for row in csv.DictReader(f)]
+    return [deck_winrate.evaluate([int(c) for c in row["cards"].split()], cards, model)[0] for row in read("decks")]
 
 
 def sealed_gaps(pools):

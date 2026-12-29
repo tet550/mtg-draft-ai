@@ -1,4 +1,4 @@
-"""17Lands の公開データから、TRK のドラフトのパック・プール・デッキ・試合と、シールドのプール・デッキ・戦績を抽出する。Python 3.11+"""
+"""17Lands の公開データから、TRK のドラフトのパック・プール・デッキ・試合と、シールドのプール・デッキ・試合を抽出する。Python 3.11+"""
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 import csv
@@ -15,10 +15,10 @@ OUT = ROOT / "data/trk"
 SOURCE = "https://data.17landscapes.com/analysis_data"
 # 1手1枚取りの8人ドラフトのみ。PremierDraftCombined は ContenderDraft を含む。
 FILES = {
-    ("draft", "PremierDraftCombined"): "88cce6cc81d87c1ae9920a83fd0dd82999ac54fc527cbfd16e05e6cf6d947fff",
-    ("draft", "TradDraft"): "e7760ea2255bf3bb95b1fb3170d83abe96a2111c981eae90a79bc6fa49651e35",
-    ("game", "PremierDraftCombined"): "adc19bf9aedd603b5e0d441788b8a3610445ba2616dd4003bc3f70fbdbae2841",
-    ("game", "TradDraft"): "f03deb6e08e5a4b400d7a4bc4ce9c6b8e52c48ee0249049689bef494eca3898a",
+    ("draft", "PremierDraftCombined"): "4b24513443bf3d6d6c8b8a8ba41d5fca1e16763658ba2409749b06e0975a5f6a",
+    ("draft", "TradDraft"): "f810f038a7fdfb5d68c5cd46b902dc083cb03b3e59501d6d5d274c451bf16662",
+    ("game", "PremierDraftCombined"): "5955174094da55530291266b54f6f2f02d6523ca503af62cf721d98801db1637",
+    ("game", "TradDraft"): "fd34cdb4d2954d90b2aac9c43f61028dff22079a244a2ce31fd3748db91ac216",
     # 6パックのシールド。SealedCombined は ArenaDirect_Sealed と QualifierPlayInSealed を含む。
     ("game", "SealedCombined"): "295b327c8f0053f52b15fa2599377f272c83ba313bb4f0152b677ef90fb8174d",
     ("game", "TradSealed"): "08d459a2fc9c03f4fee85d960f63b5a4efb78be2732b5f2974c51358f5688986",
@@ -26,16 +26,16 @@ FILES = {
 PACK_SIZE = 14
 PACKS = 3
 SEATS = 8
-LARGEST = 60  # シールドは、デッキがこれより多いプールを除く（推定勝率を計算できない）
+LARGEST = 60  # シールドは、最初のデッキがこれより多いプールを除く（最高デッキの探索で扱えない）
 BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest"}
 HEADERS = {
     "packs": ("draft_id", "event_type", "picks", "packs"),
     "drafts": ("draft_id", "event_type", "wins", "losses", "player_games", "player_win_rate", "picks"),
     "decks": ("draft_id", "build_index", "main_colors", "splash_colors", "cards"),
     "games": ("draft_id", "build_index", "match_number", "game_number", "on_play", "won", "hand", "drawn"),
-    "sealed": ("draft_id", "event_type", "wins", "losses", "pool", "deck"),
+    "sealed": ("draft_id", "event_type", "wins", "losses", "player_games", "player_win_rate", "pool", "deck"),
 }
-SEALED_CARDS = ("id", "name", "pool", "deck", "drawn", "won")
+HEADERS |= {f"sealed_{table}": HEADERS[table] for table in ("decks", "games")}
 
 
 def download(kind, name, sha256):
@@ -120,22 +120,19 @@ def parse_draft(lines):
     return names, {"packs": packs, "drafts": [(*key, *players[key[0]], join(p[t] for t in sorted(p))) for key, p in drafts.items()]}, stats, {}
 
 
-def card_columns(header):
-    """試合のデータのカード名一覧と、デッキ・サイドボード・初手・通常のドローの、カードごとの列の位置。"""
-    # デッキとサイドボードはカードごとに交互に並ぶ。
-    names = [key.removeprefix("deck_") for key in header if key.startswith("deck_")]
-    return names, *([header.index(prefix + n) for n in names]
-                    for prefix in ("deck_", "sideboard_", "opening_hand_", "drawn_"))
-
-
-def parse_game(lines):
+def read_games(lines):
+    """試合のデータの、カード名一覧、デッキと試合の行、数えた値、デッキごとのカードとプール、ドラフトごとの種別とプレイヤーの区分。"""
     reader = csv.reader(lines)
     header = next(reader)
-    names, deck_at, side_at, *seen_at = card_columns(header)
+    # デッキとサイドボードはカードごとに交互に並ぶ。
+    names = [key.removeprefix("deck_") for key in header if key.startswith("deck_")]
+    deck_at, side_at, *seen_at = ([header.index(prefix + n) for n in names]
+                                  for prefix in ("deck_", "sideboard_", "opening_hand_", "drawn_"))
     fields = [header.index(k) for k in ("draft_id", "build_index", "match_number", "game_number", "on_play", "won",
                                         "main_colors", "splash_colors")]
+    player_at = [header.index(k) for k in ("event_type", "user_n_games_bucket", "user_game_win_rate_bucket")]
     flag = {"True": 1, "False": 0}
-    decks, colors, pools, games = {}, {}, {}, []
+    decks, colors, pools, games, players = {}, {}, {}, [], {}
     for row in reader:
         if len(row) != len(header):
             raise ValueError(f"列数が不正です: {reader.line_num}行目")
@@ -145,8 +142,9 @@ def parse_game(lines):
         seen = [join(i for i in sorted(used) for _ in range(int(row[at[i]]))) for at in seen_at]
         games.append((draft, build, match, game, flag[on_play], flag[won], *seen))
         colors.setdefault((draft, build), Counter())[main, splash] += 1
-        if decks.setdefault((draft, build), cards) != cards:
-            raise ValueError(f"同じ build_index でデッキが異なります: {draft} {build}")
+        player = [row[i] for i in player_at]
+        if decks.setdefault((draft, build), cards) != cards or players.setdefault(draft, player) != player:
+            raise ValueError(f"同じドラフトのデッキかプレイヤーが、行によって異なります: {draft} {build}")
         if (draft, build) not in pools:
             pools[draft, build] = Counter(cards) + Counter(
                 {i: int(row[at]) for i, at in enumerate(side_at) if row[at] != "0"})
@@ -155,46 +153,33 @@ def parse_game(lines):
     # 色は17Landsが試合ごとに付けた値。まれに同じデッキで揺れるため最多の値を使う。
     rows = [(*key, *colors[key].most_common(1)[0][0], join(cards)) for key, cards in decks.items()]
     stats = Counter({"試合によって色の値が異なるデッキ": sum(len(c) > 1 for c in colors.values())})
+    return names, rows, games, stats, decks, pools, players
+
+
+def parse_game(lines):
+    names, rows, games, stats, _, pools, _ = read_games(lines)
     return names, {"decks": rows, "games": games}, stats, pools
 
 
 def parse_sealed(lines):
-    """シールドのプールごとの、最初に使ったデッキと試合の勝敗の数。カードごとの、枚数と引いた回数も数える。"""
-    reader = csv.reader(lines)
-    header = next(reader)
-    names, deck_at, side_at, *seen_at = card_columns(header)
-    fields = [header.index(k) for k in ("draft_id", "event_type", "build_index", "won")]
-    records, first = {}, {}
-    counts = {key: Counter() for key in SEALED_CARDS[2:]}
-    for row in reader:
-        if len(row) != len(header):
-            raise ValueError(f"列数が不正です: {reader.line_num}行目")
-        draft, event, build, won = [row[i] for i in fields]
-        records.setdefault((draft, event), Counter())[won] += 1
-        deck = Counter({i: int(row[at]) for i, at in enumerate(deck_at) if row[at] != "0"})
-        if draft not in first or int(build) < first[draft][0]:
-            side = Counter({i: int(row[at]) for i, at in enumerate(side_at) if row[at] != "0"})
-            first[draft] = int(build), deck, side
-        for i in deck:
-            seen = sum(int(row[at[i]]) for at in seen_at)
-            counts["drawn"][i] += seen
-            counts["won"][i] += seen * (won == "True")
-    if len(records) != len(first):
-        raise ValueError("同じプールの種別が行によって異なります")
-    stats, rows = Counter(), []
+    """シールドの試合。プールごとの、最初に使ったデッキ（build_index が最小のもの）と、試合の勝敗の数も求める。"""
+    names, rows, games, stats, decks, pools, players = read_games(lines)
+    first, record, sealed = {}, Counter((g[0], g[5]) for g in games), []
+    for draft, build in decks:
+        first[draft] = min(build, first.get(draft, build), key=int)
     basics = {names.index(n) for n in BASICS}
-    for (draft, event), record in records.items():
-        _, deck, side = first[draft]
-        if deck.total() > LARGEST:
-            stats[f"sealed から除いたプール（デッキが{LARGEST}枚を超える）"] += 1
+    for draft, build in first.items():
+        deck = decks[draft, build]
+        if len(deck) > LARGEST:
+            stats[f"sealed から除いたプール（最初のデッキが{LARGEST}枚を超える）"] += 1
             continue
         # 基本土地は自由に追加できるので、プールに入れない。
-        pool = Counter({i: n for i, n in (deck + side).items() if i not in basics})
-        counts["pool"] += pool
-        counts["deck"] += Counter({i: n for i, n in deck.items() if i not in basics})
-        rows.append((draft, event, record["True"], record["False"],
-                     join(sorted(pool.elements())), join(sorted(deck.elements()))))
-    return names, {"sealed": rows, "sealed_cards": [[c[i] for c in counts.values()] for i in range(len(names))]}, stats, {}
+        pool = sorted(c for c in pools[draft, build].elements() if c not in basics)
+        event, *player = players[draft]
+        sealed.append((draft, event, record[draft, 1], record[draft, 0], *player, join(pool), join(deck)))
+    kept = {row[0] for row in sealed}
+    tables = {"sealed": sealed, "sealed_decks": rows, "sealed_games": games}
+    return names, {table: [row for row in found if row[0] in kept] for table, found in tables.items()}, stats, {}
 
 
 def load(source):
@@ -203,6 +188,26 @@ def load(source):
     parse = parse_draft if kind == "draft" else parse_sealed if "Sealed" in name else parse_game
     with gzip.open(path, "rt", encoding="utf-8-sig", newline="") as stream:
         return parse(stream)
+
+
+def keep_places(table, rows):
+    """行の位置が番号になる表の並び。今のファイルにある行は動かさず、新しい行をその後ろに加える。
+
+    番号は、サイトに保存されたドラフトとシェアされたリンクが使うので、データを更新しても変えない。
+    元CSVは時刻順なので、新しい行は draft_id の順に並べ替えて時期の偏りをなくす。
+    """
+    found = {row[0]: row for row in rows}
+    path, places = OUT / f"{table}.csv.gz", []
+    if path.exists():
+        with gzip.open(path, "rt", encoding="utf8", newline="") as stream:
+            places = [row["draft_id"] for row in csv.DictReader(stream)]
+    order = places + sorted(found.keys() - set(places))
+    for i in reversed(range(len(order))):
+        if order[i] not in found:  # 配布元から消えた行の位置には、最後の行を移す
+            last = order.pop()
+            if i < len(order):
+                order[i] = last
+    return [found[draft] for draft in order]
 
 
 def write(table, rows):
@@ -236,20 +241,13 @@ def main():
         differ = {i for i in pool.keys() | drafts[draft].keys() if pool[i] != drafts[draft][i]} - basics
         stats["デッキ+サイドボードがピックと一致しないデッキ"] += bool(differ)
 
-    # packs の行の順は最高デッキの卓の番号、sealed の行の順はシールドのプールの番号になる。
-    # 元CSVは時刻順なので、draft_id の順に並べ替えて時期の偏りをなくす。
-    tables["packs"].sort()
-    tables["sealed"].sort()
+    # packs の行の位置は卓の番号、sealed の行の位置はシールドのプールの番号になる。
+    for table in ("packs", "sealed"):
+        tables[table] = keep_places(table, tables[table])
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "cards.txt").write_text("\n".join(names) + "\n", encoding="utf8", newline="\n")
     for table, rows in tables.items():
         write(table, rows)
-    # カードごとの数は、ファイルごとの数を足し合わせる。
-    counts = zip(*(tabs["sealed_cards"] for _, tabs, *_ in results if "sealed_cards" in tabs))
-    with (OUT / "sealed_cards.csv").open("w", encoding="utf8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(SEALED_CARDS)
-        writer.writerows((i, name, *map(sum, zip(*card))) for i, (name, card) in enumerate(zip(names, counts)))
     for label, count in stats.items():
         print(f"{label}: {count:,}")
 
