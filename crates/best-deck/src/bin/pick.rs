@@ -1,6 +1,6 @@
 //! ピック（先読み）のコマンド。使い方は docs/pick.md を参照。
 
-use best_deck::{cli, pick};
+use best_deck::{cli, data, pick};
 use std::io::Read;
 
 const USAGE: &str = "使い方: pick [ファイル] [--samples N]
@@ -38,13 +38,14 @@ fn main() {
     if !files.is_empty() {
         cli::fail(USAGE, "ファイルと --table は同時に使えません");
     }
-    let table = cli::table_number(USAGE, table);
+    let table = cli::number(USAGE, "--table", table);
     match tables.unwrap_or(1) {
         1 => cli::print(pick::show(table, samples)),
-        tables => cli::write_tables(
+        tables => cli::write_rows(
             "table,draft_id,colors,lands,winrate,cards,picks",
             table,
             tables,
+            data::tables(),
             |number| pick::row(number, samples),
         ),
     }

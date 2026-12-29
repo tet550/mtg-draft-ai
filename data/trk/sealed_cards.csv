@@ -1,0 +1,342 @@
+id,name,pool,deck,drawn,won
+0,"70,000 Light-Years from Home",7071,2284,3977,2135
+1,A Good Day to Die,18734,584,999,477
+2,Academy Instructor,7229,2597,4223,2360
+3,Adversary by Algorithm,7273,3754,6437,3696
+4,All Good Things . . .,2744,1078,1964,1183
+5,Amok Time,7214,4631,8324,4935
+6,Andoria,10024,3724,6355,3691
+7,Andromedan Automatons,19073,1548,2197,1133
+8,Antagonist Incorporator,2668,1436,2545,1562
+9,Anthropological Mission,7174,506,910,426
+10,Arcum Dagsson,266,31,41,17
+11,"Armus, Skin of Evil",2867,2462,4654,2889
+12,Artificial Anomaly,7157,2188,3729,2109
+13,Assault Drone,19169,3168,5361,2859
+14,Assembly Specialist,7326,1953,3319,1785
+15,Astute Terraformer,19078,10016,17171,9911
+16,Automated Warfare System,19026,4659,7905,4124
+17,Bajor,10023,3955,6643,3836
+18,Bat'leth,7185,3558,6208,3469
+19,Battle-Scarred Survivalist,18911,5103,8485,4698
+20,"Beckett Mariner, Impetuous Ensign",7235,2929,4895,2681
+21,Blastoneuron,7229,3227,5591,3249
+22,Blood Crypt,2776,1745,2925,1716
+23,Boarding Action,19114,7893,12955,7371
+24,Borg Cube,1401,1091,1941,1131
+25,"Brad Boimler, Eager Ensign",7188,2269,3971,2267
+26,Branching Timeline,2782,502,818,435
+27,Brazen Bluff,2869,50,52,16
+28,Breeding Pool,2824,1346,2489,1438
+29,"Bristly Bill, Spine Sower",282,247,513,348
+30,Bruvac the Grandiloquent,273,0,0,0
+31,Cantankerous Captain,18919,8022,13293,7703
+32,Captain Benjamin Sisko,2797,730,1231,666
+33,Captain James T. Kirk,1443,1258,2312,1503
+34,Captain Jean-Luc Picard,1424,1306,2408,1575
+35,Captain Jonathan Archer,2720,2228,4307,2831
+36,Captain Kathryn Janeway,1427,1235,2309,1487
+37,Captain Michael Burnham,7218,2867,4893,2784
+38,"Captain Pike, Fullness of Time",2825,2121,3864,2357
+39,Captain Sisay,268,85,159,100
+40,Captain's Tutelage,18830,2295,3664,2009
+41,Cardassia Prime,9881,4432,7599,4320
+42,Cetacean Ops,18842,1007,1770,953
+43,Cha'DIch Investigator,18852,4934,8383,4888
+44,Class-F Shuttlecraft,18968,8079,14335,8473
+45,"Cleveland Booker, Empath",7301,3973,6689,3776
+46,Cloak and Phaser,7164,3600,6532,3909
+47,Cloistered Telepath,19035,2209,4189,2390
+48,Cold-Blooded Crew,19161,10016,17996,10497
+49,Collation Trimatrix,2847,847,1412,791
+50,Collective Drone,7156,1534,2455,1249
+51,Combadge,7205,164,230,98
+52,Command Decision,19011,6753,11935,6595
+53,Command Subadjunct,7333,1844,3061,1719
+54,Commander Raffi Musiker,7166,3029,5200,2950
+55,Common Goal,18764,11554,20382,12141
+56,Conquest Mission,7128,881,1422,739
+57,Consider the Prime Directive,19199,3915,7324,4252
+58,Constable Odo,7344,3093,5579,3229
+59,Crystalline Entity,1451,939,1667,980
+60,"Culber and Stamets, Star-Crossed",7335,2481,4352,2545
+61,Cybernetic Specialist,18933,5451,9192,5177
+62,D'Ghor Bloodletter,7201,4091,7290,4277
+63,"D'Vana Tendi, Optimistic Ensign",7199,2524,4397,2617
+64,D-7 Battle Cruiser,2768,1996,3473,1989
+65,DOT-7 Repair Squad,18864,2543,4227,2231
+66,Dahar Master,18755,4911,7839,4304
+67,"Dal R'El, Augment Orphan",7116,2747,4668,2798
+68,"Daniels, Temporal Agent",7261,5433,9533,5444
+69,"Data, New Life",7203,2223,4099,2309
+70,Dathon and Picard at El-Adrel,18946,1589,2697,1545
+71,"Dathon, His Heart Open",2782,57,89,45
+72,"David and Carol Marcus, Creators",7234,4531,7982,4818
+73,De-evolve,7192,2568,4642,2594
+74,"Deanna Troi, Psychic Counsel",2896,1889,3338,1982
+75,Death Is Irrelevant,1397,933,1749,1072
+76,Decree of Pain,271,192,370,242
+77,Deep Space 9,1453,436,714,339
+78,Deep Space Scan,2864,446,802,446
+79,Dominion Assault Force,18957,7918,13574,7807
+80,Dominion Infiltration,2768,593,906,450
+81,Dominion Saboteur,7192,1237,2234,1293
+82,Dominion Supervisor,19039,4012,6788,3747
+83,Dr. Beverly Crusher,1371,264,454,225
+84,Dr. Joseph M'Benga,1408,514,822,418
+85,"Dr. Leonard ""Bones"" McCoy",2813,2102,3803,2335
+86,"Dr. McCoy, Surly Surgeon",7302,1410,2361,1183
+87,"Drivnod, Carnage Dominus",278,133,217,109
+88,"Earth, Sector 001",10003,4214,7469,4444
+89,Eject the Warp Core,18942,12738,22622,13281
+90,"Elim Garak, Simple Tailor",2737,1478,2666,1513
+91,Emergency Holographic Crew,19035,1607,2869,1510
+92,Emergency Medical Hologram,18859,2788,4516,2377
+93,Empress Galina,256,74,136,79
+94,Encounter the Unknown,2830,1149,1941,1064
+95,Energize,7274,1496,2774,1554
+96,Engineered Explosives,2819,460,741,377
+97,Ensign Pavel Chekov,7330,2147,3961,2300
+98,Enterprise NX-01,7253,1034,1917,1047
+99,"Erica Ortegas, Plucky Pilot",7063,532,865,455
+100,Ertai Resurrected,262,135,244,151
+101,Excalbian Gamemaster,1417,1317,2515,1722
+102,Exploratory Mission,7289,1158,1804,904
+103,Federation Field Medic,18893,2566,4331,2372
+104,Federation Outpost,2853,1218,2080,1163
+105,Federation Probe,18919,2250,4013,2160
+106,Federation Resupply,2869,154,289,177
+107,Ferenginar,10028,5424,9392,5471
+108,Final Frontier,19035,5324,9116,5015
+109,First Contact,19085,4987,8702,5125
+110,Flare of Fortitude,284,29,32,11
+111,Forest,0,0,202977,115940
+112,Free Borg Revolutionaries,18866,4845,8305,4524
+113,Fugitive Listener,19227,8833,15546,9085
+114,"Gabriel Lorca, Mirror Menace",7212,1250,2200,1167
+115,Gaseous Anomaly,7180,1814,3332,1902
+116,"General Chang, Cold Warrior",2832,937,1523,818
+117,Genesis Device,2868,695,1183,657
+118,Genesis Effect,19047,11407,19455,10888
+119,"Georgiou, Terran Emperor",1354,1041,1939,1248
+120,Ghost of Illyria,7278,2462,4471,2644
+121,Godless Shrine,2882,1450,2514,1416
+122,"Gowron, Eager for Battle",2746,1712,2907,1674
+123,Grand Nagus Zek,2836,614,1035,519
+124,"Gray and Adira, Forever Joined",7069,1650,2757,1457
+125,Guidance Failure,18768,3670,6831,3897
+126,"Gul Dukat, Colonial Prefect",1354,423,714,405
+127,"Gwyndala, the Progeny",2776,602,1126,646
+128,"H.M.S. Bounty, Unlikely Timeship",2797,758,1244,674
+129,Hallowed Fountain,2791,1008,1846,1019
+130,"He's Dead, Jim",19011,14833,26639,15531
+131,"Hemmer, Fixing What Is Broken",7248,650,1182,680
+132,Highly Illogical,7213,676,1271,688
+133,Hit It!,2829,1105,1794,989
+134,Hive Mind Coprocessor,7228,1788,3080,1619
+135,Holo-Engineer,2871,2383,4341,2817
+136,Hologram Janeway,7214,2916,4999,2991
+137,Hologram Stalker,7186,5276,9491,5791
+138,Horta,19062,6274,10912,6037
+139,"Hoshi Sato, Exolinguist",7107,1873,3470,1989
+140,Hull Breach,274,40,49,20
+141,Humpback Whales,18899,4209,7822,4312
+142,"I'm a Doctor, Not a . . .",18603,1498,2531,1476
+143,Impossible Choice,7291,2649,4747,2721
+144,In the Pale Moonlight,7088,3529,6214,3489
+145,Infinite Diversity,1431,95,158,77
+146,Interstellar Effigy,19021,6618,12222,7189
+147,Island,0,0,93059,51541
+148,Isolinear Processor,7109,325,557,282
+149,"Isshin, Two Heavens as One",254,13,24,16
+150,"Jadzia Dax, Living Legacy",1375,1124,2085,1339
+151,"Jake Sisko, War Correspondent",7192,3758,6284,3690
+152,"Jett Reno, Problem Solver",7346,956,1785,971
+153,"Jhoira, Weatherlight Captain",256,100,181,96
+154,"Kai Winn, Faithless Leader",2849,920,1606,878
+155,"Kenrith, the Returned King",285,259,514,323
+156,Khaaaaaaaaaaaannn!,7166,5378,9384,5749
+157,"Khan, Despot by Design",7203,4076,7159,4361
+158,"Khan, Vengeful Heart",1434,958,1714,1035
+159,"Kira Nerys, Firebrand",2770,474,772,391
+160,"Kirk, Commanding Officer",7379,1640,2716,1542
+161,Kobayashi Maru Scenario,1364,104,195,110
+162,"L'Rell, Fierce Visionary",7196,2783,4725,2798
+163,"La'An Noonien-Singh, Security",7193,2835,4669,2668
+164,Lieutenant Commander Data,1412,807,1466,825
+165,Live Long and Prosper,2856,296,562,294
+166,"Locutus, the One Who Speaks",7077,1590,2762,1579
+167,"Loot, Exuberant Explorer",266,177,328,204
+168,"Lore, Positronic Provocateur",7103,1472,2585,1459
+169,Lt. Cmdr. Geordi La Forge,2768,266,455,252
+170,"Lwaxana Troi, Charming Guest",2787,695,1161,619
+171,MACO Strike Team,2740,1750,3024,1871
+172,Make It So,18837,5271,9725,5606
+173,Malfunctioning Holodeck,19256,11251,19871,11567
+174,Marooned,18903,4317,8007,4373
+175,Melkotian Adjudicator,18790,1563,2909,1537
+176,"Mikaeus, the Lunarch",242,192,333,200
+177,"Miles O'Brien, Transporter Ops",2784,1230,2127,1206
+178,"Minamo, School at Water's Edge",258,95,197,116
+179,Mirror Universe Intrusion,2784,1310,2465,1427
+180,"Mogis, God of Slaughter",263,124,175,87
+181,Moopsy,18835,9172,15957,9255
+182,Mountain,0,0,177880,99045
+183,"Mr. Spock, Science Officer",1416,814,1510,863
+184,Mugato,7193,4258,7614,4448
+185,Munitions Enthusiast,7300,4311,7468,4511
+186,"Neelix, Moral Support",7338,1826,3122,1788
+187,Ni'Var Science Academy,2831,1179,2126,1232
+188,"Nog, Ambitious Cadet",2805,1968,3648,2325
+189,"Nyota Uhura, Communications",2803,1063,1959,1141
+190,Oberth-Class Starship,18768,4760,8071,4511
+191,Obsidian Order Operative,18704,713,1211,578
+192,Open Communications,18828,3074,5640,3133
+193,Organic Avulsion Unit,7014,1026,1767,887
+194,Orion,10034,5316,8963,5224
+195,Overflow Submatrix,2796,1544,2736,1601
+196,Overgrown Tomb,2836,1696,2945,1735
+197,Pah-Wraith,2800,1941,3239,1861
+198,Pattern Buffer Preservation,18903,8048,13871,8119
+199,Peace in Our Time,2805,235,373,183
+200,Perils of the Past,18938,4903,8112,4610
+201,Pet Sehlat,19109,1822,2994,1572
+202,"Phlox, Unorthodox Doctor",7150,1249,2037,1088
+203,Photosynthetic Physician,18993,5646,9519,5322
+204,Phyrexian Tower,261,60,110,63
+205,"Picard, Leading by Example",7188,1964,3272,1798
+206,Plains,0,0,115438,62481
+207,Planetary Bombardment,18892,10499,17633,9904
+208,Planetary Patrol,18984,7495,12001,6856
+209,Plasma Cascade,19048,12247,21008,12298
+210,Primary Unimatrix Adjunct,2778,1333,2284,1385
+211,"Prosper, Tome-Bound",286,250,446,287
+212,Pure Energy,19045,1200,1962,1013
+213,Q Continuum,2844,1843,3286,1950
+214,"Q, Stacking the Deck",1393,1041,1906,1185
+215,Qo'noS,10079,5482,9132,5203
+216,Quark's Bar,2805,1690,2842,1552
+217,"Quark, Humble Proprietor",1425,280,466,236
+218,Ravenous Cosmozoan,7203,1299,2101,1118
+219,Reckless Impulse,18999,3203,5482,3046
+220,Red Alert!,7127,266,432,230
+221,Relentless Drednok,18778,6569,10917,6104
+222,Replicator,2759,493,857,442
+223,Resistance Is Futile,7281,5422,9920,5884
+224,Riku of Many Paths,228,31,36,15
+225,Risa,9905,4177,7179,4169
+226,"Rishkar, Peema Renegade",263,196,334,204
+227,Rogue Artificial Intelligence,19074,8516,15424,8756
+228,"Rok-Tahk, Budding Scientist",1353,899,1615,947
+229,Romulan Bird-of-Prey,2822,943,1658,882
+230,Romulus,9967,4207,7257,4158
+231,Rules of Acquisition,7156,224,369,190
+232,"Rutherford, Upgraded Ensign",7280,1970,3534,2096
+233,"Saavik, Stoic Student",7181,1287,2220,1179
+234,Sacred Foundry,2730,1257,2164,1253
+235,Salt Vampire,2843,2063,3788,2324
+236,"Sarcophagus, Ship of the Dead",7143,3142,5230,2993
+237,"Sarek, Federation Ambassador",2783,658,1141,608
+238,"Saru, Unthreatened",7168,1799,3080,1670
+239,Saurian Explorer,18823,7443,12950,7213
+240,Savvy Profiteer,19069,9166,15049,8497
+241,"Scotty, Miracle Worker",1373,516,947,540
+242,"Sela, Tal Shiar Paradox",2800,1855,3174,1706
+243,Sen Triplets,297,136,207,91
+244,Set Phasers to . . .,19025,3429,5845,3082
+245,Seven of Nine,7300,1081,2012,1035
+246,"Seven of Nine, Unassimilated",1355,845,1652,1069
+247,"Sheoldred, the Apocalypse",296,280,567,373
+248,Shields Up!,18865,3434,5946,3330
+249,"Shizo, Death's Storehouse",246,145,213,113
+250,Shuttle Ace,18933,1880,3315,1820
+251,Sickbay,7184,3613,5944,3423
+252,Silicate Surveyor,18727,7095,11683,6640
+253,"Sisay, Weatherlight Captain",262,29,50,32
+254,Spatial Anomaly,7302,2600,4405,2391
+255,Species 8472,7081,3571,6260,3526
+256,"Spock, Always Your Friend",7285,1455,2636,1617
+257,Stable Wormhole,2837,740,1205,606
+258,Starfleet Academy,1388,126,215,114
+259,Starfleet Security,19034,2850,4585,2519
+260,Starfleet Spanner Jockey,18899,2335,4168,2382
+261,Steam Vents,2788,1149,2112,1212
+262,"Stella Lee, Wild Card",269,85,150,87
+263,Stomping Ground,2779,1616,2782,1618
+264,Storied Veteran,7297,2243,3802,2254
+265,Stray from History,18888,5721,10044,5639
+266,Subcommander T'Pol,2896,1252,2283,1357
+267,Subspace Anomaly,7110,1644,2761,1543
+268,"Sulu, Space Swashbuckler",2801,1045,1751,997
+269,Support Mission,7206,785,1293,600
+270,Suurok-Class Science Vessel,19051,3456,6413,3669
+271,Suus Mahna Practitioner,18965,1095,2051,1101
+272,Swamp,0,0,189069,105170
+273,"Sylvia Tilly, Joy of Discovery",7323,4147,7328,4326
+274,Syndicate Liquidators,7186,4518,7929,4692
+275,Tactical Officer,18893,4258,7139,3910
+276,Tal Shiar Analyst,18810,2893,4870,2658
+277,Tal Shiar Operative,18958,6402,10930,6107
+278,Talon Gates of Madara,286,206,362,209
+279,Targ Wrangler,7385,1780,2870,1589
+280,"Tasha Yar, Out of Time",2765,1810,3149,1890
+281,"Tatyova, Benthic Druid",285,171,284,155
+282,"Tea, Earl Grey, Hot",18858,1197,2122,1153
+283,Tell Me What You See,7173,696,1266,591
+284,Temple Garden,2894,1342,2324,1308
+285,Temporal Anomaly,7245,3058,5365,3266
+286,Temporal Conqueror,18749,9527,16800,10092
+287,Tenacious Drone,19022,8132,13978,7760
+288,Test of Conviction,7298,978,1690,812
+289,Test of Courage,7219,550,962,532
+290,Test of Identity,7382,1174,1953,1075
+291,Test of Loyalty,7138,1481,2610,1427
+292,Test of Priorities,7262,1400,2703,1512
+293,"Thada Adel, Acquisitor",275,66,119,56
+294,The Caretaker,2754,1264,2264,1294
+295,The City on the Edge of Forever,2758,545,892,514
+296,The Destruction of Praxis,2859,1887,3482,2184
+297,"The Doctor, EMH",7165,2059,3433,1817
+298,The Duras Sisters,7179,4597,7918,4850
+299,The Holodeck,2556,1203,1695,984
+300,The Inner Light,2687,1124,1966,1097
+301,The Measure of a Man,7209,817,1417,743
+302,The Naked Time,7341,1664,2726,1476
+303,The Needs of the Many,2784,157,245,120
+304,The Traveler,7266,2200,4063,2474
+305,The Unicomplex,2801,1872,3346,1963
+306,The Wrath of Khan,2903,2493,4534,2900
+307,There's Coffee in that Nebula,7139,897,1484,815
+308,Those Old Scientists,7182,327,652,332
+309,"Torbran, Thane of Red Fell",261,83,148,86
+310,Transporter Malfunction,7269,4788,8307,5053
+311,Tricorder,18720,2294,3881,2151
+312,Troubling Tribbles,2743,396,573,271
+313,Type-2 Phaser,7289,643,1086,590
+314,"U.S.S. Cerritos, Following Up",7196,5152,8982,5244
+315,"U.S.S. Discovery, at Black Alert",2868,2618,5071,3475
+316,"U.S.S. Enterprise-A, Free Spirit",1454,1283,2481,1778
+317,"U.S.S. Enterprise-D, Galaxy-Class",2843,2781,5190,3188
+318,"U.S.S. Excelsior, Cutting Edge",7049,2978,5199,2883
+319,"U.S.S. Reliant, From Hell's Heart",2817,2166,3946,2336
+320,"U.S.S. Voyager, Lone Wanderer",7182,4362,7732,4576
+321,"Una Chin-Riley, Number One",7448,1452,2346,1318
+322,Unexplored Territory,18849,13596,23647,13329
+323,"V'Ger, the Intruder",7385,3268,6011,3541
+324,"Vash, Freelance Archaeologist",7265,3612,6500,4003
+325,Vengeance Mission,7185,678,1130,579
+326,Vexing Drone,18983,3369,5691,3032
+327,Vulcan,10004,3227,5753,3254
+328,Vulcan Mind-Meld,7139,156,271,133
+329,Warp Core,18944,3418,6147,3440
+330,Warp Speed,7267,1421,2602,1524
+331,Watery Grave,2820,1317,2359,1364
+332,"Wesley Crusher, Starfleet Cadet",2714,1036,1958,1140
+333,"Will Riker, First in the Field",2843,1980,3402,2059
+334,"Worf, Honor-Bound Warrior",7315,1927,3199,1743
+335,"Worf, Intelligence Contractor",2809,1638,2741,1606
+336,Xenobotanist,18844,12080,21186,12710
+337,Xindi Surveyors,18805,9001,15638,9049
+338,Year of Hell,2849,41,48,13
+339,"Zefram Cochrane, Warp Pioneer",7326,719,1320,708
+340,"Zero, Incorporeal Sensate",7192,3675,6411,3739

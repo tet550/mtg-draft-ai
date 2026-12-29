@@ -20,12 +20,12 @@ pub const COMBOS: [&str; 15] = [
 /// 土地の枚数。
 pub const LANDS: [usize; 2] = [16, 17];
 // 構成の範囲（docs/deck_winrate.md の、実際の40枚デッキの9割）。土地以外のカードで数える。
-const CREATURES: (f64, f64) = (11.0, 18.0);
-const CHEAP: (f64, f64) = (6.0, 14.0); // マナ総量2以下
-const HEAVY: (f64, f64) = (1.0, 7.0); // マナ総量5以上
-const AVERAGE: (f64, f64) = (2.5, 3.7); // マナ総量の平均
+pub(crate) const CREATURES: (f64, f64) = (11.0, 18.0);
+pub(crate) const CHEAP: (f64, f64) = (6.0, 14.0); // マナ総量2以下
+pub(crate) const HEAVY: (f64, f64) = (1.0, 7.0); // マナ総量5以上
+pub(crate) const AVERAGE: (f64, f64) = (2.5, 3.7); // マナ総量の平均
 /// テーマの見返りの枚数と、見返りを入れたときの素材の数の上限（winrate::THEMES の順）。
-const THEME_LIMITS: [(f64, f64); 5] = [
+pub(crate) const THEME_LIMITS: [(f64, f64); 5] = [
     (4.0, 15.0),
     (3.0, 14.0),
     (1.0, 10.0),
@@ -33,7 +33,7 @@ const THEME_LIMITS: [(f64, f64); 5] = [
     (4.0, 11.0),
 ];
 // 探索の設定
-const PENALTY: f64 = 100.0; // 構成の範囲から1枚外れるごとに推定勝率から引く値
+pub(crate) const PENALTY: f64 = 100.0; // 構成の範囲から1枚外れるごとに推定勝率から引く値
 const MARGIN: f64 = 1.0; // 見積もりがこれより下がる変更は確かめない
 const TOP: usize = 3; // 呪文の枚数が変わる変更は、訪問ごとに見積もりの上位この数だけ組にする
 const GAP: f64 = 1.5; // 山登りの結果が最高からこの範囲の組と、構成の範囲に入らなかった組だけ、さらに探す

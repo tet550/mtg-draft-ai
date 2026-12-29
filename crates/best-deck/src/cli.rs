@@ -1,4 +1,4 @@
-//! コマンド（best-deck と pick）に共通の処理。
+//! コマンド（best-deck、pick、sealed）に共通の処理。
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -45,9 +45,10 @@ pub fn arguments(usage: &str, options: &mut [(&str, Option<i64>)]) -> Vec<String
     files
 }
 
-/// 卓の番号の引数。
-pub fn table_number(usage: &str, n: i64) -> usize {
-    usize::try_from(n).unwrap_or_else(|_| fail(usage, "--table には0以上の整数を渡してください"))
+/// 卓かプールの番号の引数 name の値。
+pub fn number(usage: &str, name: &str, n: i64) -> usize {
+    let bad = || format!("{name} には0以上の整数を渡してください");
+    usize::try_from(n).unwrap_or_else(|_| fail(usage, &bad()))
 }
 
 /// 結果を表示する。
@@ -61,21 +62,22 @@ pub fn print(result: Result<String, String>) {
     }
 }
 
-/// 卓 start からの tables 個（最後の卓まで）の結果を CSV で書く。卓は CPU の数だけ並列に解き、卓の順に書く。
-pub fn write_tables(
+/// 番号 start からの count 個（番号が total になる手前まで）の卓かプールの結果を CSV で書く。CPU の数だけ並列に解き、
+/// 番号の順に書く。
+pub fn write_rows(
     header: &str,
     start: usize,
-    tables: i64,
+    count: i64,
+    total: usize,
     row: impl Fn(usize) -> Result<String, String> + Sync,
 ) {
-    let left = crate::data::tables().saturating_sub(start);
-    let tables = left.min(tables.max(0) as usize);
+    let count = total.saturating_sub(start).min(count.max(0) as usize);
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     writeln!(out, "{header}").unwrap();
     crate::data::data(); // 並列に解く前に読んでおく
     let workers = thread::available_parallelism()
         .map_or(1, |n| n.get())
-        .min(tables);
+        .min(count);
     let next = AtomicUsize::new(0);
     let (sender, receiver) = mpsc::channel();
     thread::scope(|scope| {
@@ -84,7 +86,7 @@ pub fn write_tables(
             scope.spawn(move || {
                 loop {
                     let k = next.fetch_add(1, Ordering::Relaxed);
-                    if k >= tables || sender.send((k, row(start + k))).is_err() {
+                    if k >= count || sender.send((k, row(start + k))).is_err() {
                         break;
                     }
                 }

@@ -1,6 +1,6 @@
 //! 最高デッキのコマンド。引数と出力は scripts/best_deck.py と同じ。
 
-use best_deck::cli;
+use best_deck::{cli, data};
 
 const USAGE: &str = "使い方: best-deck [--table N] [--tables N]
 
@@ -17,11 +17,11 @@ fn main() {
     }
     let [(_, table), (_, tables)] = options;
     let (table, tables) = (table.unwrap_or(0), tables.unwrap_or(1));
-    let table = cli::table_number(USAGE, table);
+    let table = cli::number(USAGE, "--table", table);
     if tables == 1 {
         cli::print(best_deck::show(table));
     } else {
         let header = "table,draft_id,colors,lands,winrate,cards";
-        cli::write_tables(header, table, tables, best_deck::row);
+        cli::write_rows(header, table, tables, data::tables(), best_deck::row);
     }
 }

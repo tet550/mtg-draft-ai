@@ -11,6 +11,7 @@ pub mod draft;
 mod json;
 pub mod pick;
 pub mod pyrandom;
+pub mod sealed;
 pub mod search;
 pub mod winrate;
 

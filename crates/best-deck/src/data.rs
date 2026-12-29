@@ -20,6 +20,13 @@ const TABLES_BIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tables.bin")
 const ID: usize = 32; // draft_id の文字数
 const SEEN: usize = ROUNDS * PACK_SIZE * (PACK_SIZE + 1) / 2; // 席0が見るカードの枚数（42手のパックの合計）
 const RECORD: usize = ID + 2 * (TURNS + SEEN);
+/// sealed.csv.gz を同じく展開したもの。
+const POOLS_BIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pools.bin"));
+/// シールドのプールのカードの枚数の上限（6パック。パックに入っている基本土地は数えない）。
+pub const POOL: usize = 6 * PACK_SIZE;
+/// シールドの利用者のデッキの枚数の上限。
+pub const LARGEST: usize = 60;
+const POOL_RECORD: usize = ID + 2 + 2 * (POOL + LARGEST);
 
 pub struct CardInfo {
     pub name: String,
@@ -287,6 +294,55 @@ pub fn table(number: usize) -> Result<Table, String> {
             packs,
         }),
     }
+}
+
+/// シールドのプール: 17Lands の利用者が開けた6パックと、その成績。
+pub struct Pool {
+    /// プールの番号（sealed.csv.gz の行の位置、0から数える）。
+    pub number: usize,
+    pub draft_id: &'static str,
+    /// 勝った試合と負けた試合の数。
+    pub wins: usize,
+    pub losses: usize,
+    /// 基本土地を除くカード（カードIDの昇順）。
+    pub cards: Vec<Card>,
+    /// 最初に使ったデッキ（基本土地を含む。LARGEST 枚まで）。
+    pub deck: Vec<Card>,
+}
+
+/// シールドのプールの数（sealed.csv.gz の行数）。
+pub fn pools() -> usize {
+    POOLS_BIN.len() / POOL_RECORD
+}
+
+/// プール number を読む。
+pub fn pool(number: usize) -> Result<Pool, String> {
+    let record = POOLS_BIN
+        .get(number * POOL_RECORD..(number + 1) * POOL_RECORD)
+        .ok_or(format!(
+            "プール {number} はありません（sealed.csv.gz の行数より小さい番号を指定してください）"
+        ))?;
+    let draft_id =
+        std::str::from_utf8(&record[..ID]).map_err(|_| "sealed.csv.gz の draft_id が不正です")?;
+    let (pool, deck) = record[ID + 2..].split_at(2 * POOL);
+    let cards = |bytes: &[u8]| -> Result<Vec<Card>, String> {
+        let ids = bytes.as_chunks::<2>().0.iter();
+        ids.map(|&b| Card::from_le_bytes(b))
+            .filter(|&c| c != Card::MAX)
+            .map(|c| match (c as usize) < data().cards.len() {
+                true => Ok(c),
+                false => Err(format!("sealed.csv.gz に不明なカードID {c} があります")),
+            })
+            .collect()
+    };
+    Ok(Pool {
+        number,
+        draft_id,
+        wins: record[ID] as usize,
+        losses: record[ID + 1] as usize,
+        cards: cards(pool)?,
+        deck: cards(deck)?,
+    })
 }
 
 static DATA: OnceLock<Data> = OnceLock::new();
