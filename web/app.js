@@ -455,6 +455,7 @@ function render() {
     section.replaceChildren();
   }
   peek();
+  still = true;
   ({ draft: renderDraft, deck: renderDeck, score: renderScore })[state.view]();
 }
 
@@ -848,10 +849,20 @@ function refocus(old) {
   ($(`:is(#tools, ${now}) ${same}:not(:disabled)`) ?? $(`${now} .pack button`) ?? $(now)).focus({ preventScroll: true });
 }
 
+/** 描き直してから、マウスがまだ動いていないか。押した場所に来たカードが、ひとりでに大きくなって、画面を隠さないようにする */
+let still = false;
+
 /** マウスを重ねたカードを、大きく見せる。カードの間のすき間では、そのままにする */
 function hover({ target, pointerType, clientX }) {
-  if (pointerType !== 'mouse' || !state || !wide() || sheet() || target.closest('#peek') || target.matches('.pack, .group')) return;
+  if (still || pointerType !== 'mouse' || !state || !wide() || sheet() || target.closest('#peek') || target.matches('.pack, .group')) return;
   peek(cards[target.closest('[data-card]')?.dataset.card], clientX);
+}
+
+/** マウスが動いた。描き直したあとの初めの動きなら、重なっているカードを、大きく見せる */
+function moved(event) {
+  if (!still || event.movementX === 0 && event.movementY === 0) return;
+  still = false;
+  hover(event);
 }
 
 /** 採点の画面で、押した見出しの中身を作る。開け閉めは、このあとブラウザがする */
@@ -933,6 +944,7 @@ async function boot() {
   else follow();
   document.addEventListener('click', click);
   document.addEventListener('pointerover', hover);
+  document.addEventListener('pointermove', moved);
   document.addEventListener('error', ({ target }) => { if (target.matches?.('.card img')) target.remove(); }, true);
   document.addEventListener('keydown', ({ key }) => {
     if (key !== 'Escape') return;
