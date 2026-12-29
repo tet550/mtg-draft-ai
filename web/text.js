@@ -94,6 +94,16 @@ export const TEXT = {
     round: n => `${n}パック目`,
     equal: '違いはありません',
 
+    small: ['小窓', '今のパックの勝率とピック率を、いつも手前に出る小さな窓に出す'],
+    arena: { // MTG Arena との同期で、パックを出せないとき
+      next: '次のパックを待っています',
+      waiting: 'MTG Arena のドラフトを待っています',
+      other: '対応しているのは、スター・トレック（TRK）の、1手に1枚取るドラフトだけです',
+      logs: 'MTG Arena の「オプション」→「アカウント」で「詳細ログ（プラグインのサポート）」を有効にして、MTG Arena を起動し直してください',
+      format: 'MTG Arena のログを読めません。ログの形が変わったようです',
+      closed: '同期が止まっています。scripts/arena_sync.py を動かしてください',
+    },
+
     /** here と back は、シェアされた結果を見ているときに、同じ卓かプールを始めるボタンと、自分のものに戻るボタン */
     modes: {
       draft: {
@@ -222,6 +232,16 @@ export const TEXT = {
     list: 'Deck',
     round: n => `Pack ${n}`,
     equal: 'No differences',
+
+    small: ['Mini window', 'Show the win and pick rates for the current pack in a small window that stays on top'],
+    arena: {
+      next: 'Waiting for the next pack',
+      waiting: 'Waiting for a draft in MTG Arena',
+      other: 'Only Star Trek (TRK) drafts with one pick at a time are supported',
+      logs: 'In MTG Arena, turn on Options → Account → Detailed Logs (Plugin Support), then restart MTG Arena',
+      format: 'Couldn’t read the MTG Arena log. Its format seems to have changed',
+      closed: 'Sync has stopped. Please run scripts/arena_sync.py',
+    },
 
     modes: {
       draft: {

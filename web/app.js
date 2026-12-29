@@ -7,7 +7,8 @@ const LANDS = [14, 19]; // 採点するデッキの土地の枚数。実際の�
 const COLORS = [...'WUBRG'];
 const RARITIES = ['mythic', 'rare', 'uncommon', 'common'];
 const LETTERS = { draft: 't', sealed: 's' }; // 遊び方と、アドレスの頭の文字
-const SAVE = 'trk-draft';
+const ARENA = location.hash === '#arena'; // MTG Arena のドラフトに合わせて進む。scripts/arena_sync.py が、このアドレスで開く
+const SAVE = ARENA ? 'trk-arena' : 'trk-draft';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -23,13 +24,15 @@ let overall; // 全試合の平均勝率（%）
 let settings;
 /** 今見ているもの。mode は遊び方（draft か sealed）、table は卓かプールの番号、view は画面。picks は手番順のピック（取れるカードが
     ない手番は -1）で、シールドでは、初めからプールの全部のカード。main はデッキに入れるカードの picks での位置、
-    lands は基本土地の枚数（自動なら null） */
+    lands は基本土地の枚数（自動なら null）。MTG Arena との同期では、番号の代わりに、ドラフトの名前 name、手番ごとのパック packs、
+    パックを出せない理由 problem が入る */
 let state;
 const own = {}; // 自分の遊び。遊び方ごとに1つ。シェアされた結果を見ている間だけ、state はこのどれでもない
 let humans; // 17Lands の利用者のピック42枚
 let shown = []; // 今のパックのカード（画面の並び）
 let selected = null; // 選んでいるカードの位置。ドラフトでは shown、デッキの画面では picks の中の位置
 let ahead = []; // 先に読んでいる画像。参照がなくなると捨てられるので、表示するまで持っておく
+let small = null; // いつも手前に出る小窓。MTG Arena との同期で使う
 
 /* ---- 時間のかかる計算。同じ計算は1回だけ頼み、優先するものから1つずつ進める ---- */
 
@@ -126,7 +129,7 @@ const tag = (card, i, over = '') => `<button class="strip" data-i="${i}" ${frame
 
 /** 手番 turn のパックのカードごとの、17Lands の利用者が取る割合（%）。オッズの比で分け、端数の大きいものから切り上げて、合計を100にする */
 function shares(turn) {
-  const pack = engine('pack', state.table, state.picks.slice(0, turn)), odds = pack.map(id => cards[id].odds[turn % PACK]);
+  const pack = offer(turn), odds = pack.map(id => cards[id].odds[turn % PACK]);
   const total = sum(odds), exact = odds.map(x => 100 * x / total), whole = exact.map(Math.floor);
   const order = [...pack.keys()].sort((a, b) => exact[b] - whole[b] - (exact[a] - whole[a]));
   for (const i of order.slice(0, 100 - sum(whole))) whole[i]++;
@@ -182,7 +185,9 @@ const steppers = lands => `<div class="lands">${t.basics.map((land, k) => `<div 
 /** 取ったカード。シールドでは、プールのカード */
 const taken = () => state.picks.map((id, i) => ({ i, card: cards[id] })).filter(x => x.card);
 const pool = () => taken().filter(x => x.card.kind !== 'basic'); // 基本土地はいくらでも足せるので、候補にしない
-const pack = () => engine('pack', state.table, state.picks).map(id => cards[id]).sort(byRank);
+/** 手番 turn のパックのカードID。同期では、まだ届いていなければ空 */
+const offer = turn => (ARENA ? state.packs[turn] ?? [] : engine('pack', state.table, state.picks.slice(0, turn)));
+const pack = () => offer(state.picks.length).map(id => cards[id]).sort(byRank);
 
 /** シェアされた結果を見ているか */
 const shared = () => state !== own[state.mode];
@@ -258,13 +263,7 @@ function advance() {
   selected = null;
   while (state.picks.length < TURNS && !engine('pack', state.table, state.picks).length) state.picks.push(-1);
   if (state.picks.length === TURNS) {
-    state.main = [];
-    state.lands = null;
-    const best = engine('deck', pool().map(x => x.card.id)).deck;
-    const count = list => COLORS.map(c => [c, sum(list.map(card => (needs(card).some(n => n === c) ? 1 : 0)))]);
-    const top = count(best ? best.map(id => cards[id]) : pool().map(x => x.card)).sort((a, b) => b[1] - a[1]);
-    // 多い2色のほか、組めるデッキで4枚以上のカードに要る色も、初めから入れる
-    top.forEach(([color, n], k) => { if (k < 2 ? n : best && n > 3) toggleColor(color, true); });
+    outline();
     show('deck');
   } else {
     render();
@@ -329,7 +328,7 @@ function decode(mode, table, text) {
   return !n && told === check(whole, run) && scorable(deck(run).ids) ? run : null;
 }
 
-const address = () => `#${LETTERS[state.mode]}${state.table}${state.view === 'score' ? `-${encode(state)}` : ''}`;
+const address = () => (ARENA ? '#arena' : `#${LETTERS[state.mode]}${state.table}${state.view === 'score' ? `-${encode(state)}` : ''}`);
 
 /** アドレスの示す結果か、卓かプールを開く。自分の結果か同じ番号なら、その続きを開く。結果を読めないリンクでも、自分の遊びは消さない */
 function follow() {
@@ -412,6 +411,17 @@ function autoBuild() {
   return true;
 }
 
+/** 組み始めの形にする。最も推定勝率の高い組み方に使う色のカードを、全部入れる */
+function outline() {
+  state.main = [];
+  state.lands = null;
+  const best = engine('deck', pool().map(x => x.card.id)).deck;
+  const count = list => COLORS.map(c => [c, sum(list.map(card => (needs(card).some(n => n === c) ? 1 : 0)))]);
+  const top = count(best ? best.map(id => cards[id]) : pool().map(x => x.card)).sort((a, b) => b[1] - a[1]);
+  // 多い2色のほか、組めるデッキで4枚以上のカードに要る色も、初めから入れる
+  top.forEach(([color, n], k) => { if (k < 2 ? n : best && n > 3) toggleColor(color, true); });
+}
+
 /** i 番目のカードを、デッキに入れるか外す。使わないカードを入れたときは、その並びを画面の同じ高さに保つ */
 function move(i) {
   const inside = state.main.includes(i), top = () => $('#rest').getBoundingClientRect().top, before = top();
@@ -440,7 +450,7 @@ function render() {
   save();
   const hash = address();
   if (location.hash !== hash) location.replace(hash);
-  $('#registry').textContent = `TRK-${sealed ? 'S' : ''}${String(table).padStart(4, '0')}`;
+  $('#registry').textContent = `TRK-${ARENA ? 'ARENA' : `${sealed ? 'S' : ''}${String(table).padStart(4, '0')}`}`;
   $('#windows').hidden = sealed;
   $('#windows').innerHTML = Array.from({ length: TURNS }, (_, k) => `<i class="${k < done ? 'lit' : k === done ? 'now' : ''}"></i>`).join('');
   $('#windows').setAttribute('aria-label', t.progress(done, TURNS));
@@ -458,11 +468,14 @@ function render() {
   peek();
   still = true;
   ({ draft: renderDraft, deck: renderDeck, score: renderScore })[state.view]();
+  paintSmall();
 }
 
 /** ヘッダーの、画面ごとのボタン。右端は、もう一方の言語にするボタンで、どの言語の人にも分かるように、いつも「Language」と出す */
 function tools(buttons) {
-  $('#tools').innerHTML = `${buttons}<button id="lang" lang="en" title="${t.other}">Language</button>`;
+  const mini = ARENA && window.documentPictureInPicture
+    ? `<button class="toggle" id="small" title="${t.small[1]}" aria-pressed="${!!small}">${t.small[0]}</button>` : '';
+  $('#tools').innerHTML = `${buttons}${mini}<button id="lang" lang="en" title="${t.other}">Language</button>`;
 }
 
 /** 値を出すかを切り替えるボタン。about は、出すものの見出しと説明 */
@@ -473,15 +486,15 @@ function renderDraft() {
   shown = on ? pack() : [];
   const counts = COLORS.map(c => [c, own.filter(card => card.cost && card.colors.includes(c)).length]).filter(([, n]) => n);
   tools(`
-    <button id="undo" ${turn ? '' : 'disabled'}>${t.undo}</button>
-    ${on ? infoButton([t.tags.human, t.figures.win, t.figures.rate]) : ''}`);
+    ${ARENA ? '' : `<button id="undo" ${turn ? '' : 'disabled'}>${t.undo}</button>`}
+    ${on ? infoButton([...(ARENA ? [] : [t.tags.human]), t.figures.win, t.figures.rate]) : ''}`);
   $('#draft').innerHTML = `
-    ${on ? `<div class="pack ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">${shown.map((card, i) => tile(card, i, `<span class="take">${t.take}</span><span class="marks"></span>`)).join('')}</div>` : ''}
+    ${!on ? '' : ARENA && !shown.length ? waiting() : `<div class="pack ${turn >= PACK && turn < 2 * PACK ? 'back' : ''}">${shown.map((card, i) => tile(card, i, `${ARENA ? '' : `<span class="take">${t.take}</span>`}<span class="marks"></span>`)).join('')}</div>`}
     ${turn ? `<div class="bar"><h2>${t.taken}</h2><p class="counts">${counts.map(([c, n]) => `<span>${symbol(`{${c}}`)}${n}</span>`).join('')}</p></div>
       ${columns(curve(taken()), ({ card }) => `<div class="strip" ${frame(card)}>${strip(card)}</div>`)}` : ''}`;
-  if (on) outlook(turn, 1); // 画面には出さないが、振り返りで使うので、取る間に進めておく
+  if (on && !ARENA) outlook(turn, 1); // 画面には出さないが、振り返りで使うので、取る間に進めておく
   paintMarks();
-  if (turn + 1 < TURNS) preload();
+  if (turn + 1 < TURNS && !ARENA) preload();
 }
 
 /** 次の手番のパックの画像を、先に読んでおく。中身は、今どのカードを取っても変わらない */
@@ -490,15 +503,20 @@ function preload() {
     .map(id => Object.assign(new Image(), { fetchPriority: 'low', src: cards[id].image }));
 }
 
+/** 今のパックのカードごとの値と、値の名前と値から、パックの中で最も高いかを答える関数。並びは shown と同じ */
+function readings() {
+  const share = shares(state.picks.length), values = shown.map(card => figures(card, share));
+  return [values, (name, value) => value === Math.max(...values.map(v => v[name] ?? -Infinity))];
+}
+
 /** パックの札に、選んでいる印と情報を付ける。値は、パックの中で最も高いものを目立たせる */
 function paintMarks() {
   if (!shown.length) return;
-  const turn = state.picks.length, share = shares(turn), values = shown.map(card => figures(card, share));
-  const high = (name, value) => value === Math.max(...values.map(v => v[name] ?? -Infinity));
+  const [values, high] = readings(), human = humans?.[state.picks.length];
   for (const button of document.querySelectorAll('.pack button')) {
     const i = +button.dataset.i;
     button.setAttribute('aria-pressed', i === selected);
-    $('.marks', button).innerHTML = settings.info ? tags(shown[i].id === humans[turn] ? ['human'] : []) + marks(values[i], high) : '';
+    $('.marks', button).innerHTML = settings.info ? tags(shown[i].id === human ? ['human'] : []) + marks(values[i], high) : '';
   }
 }
 
@@ -528,7 +546,7 @@ function peek(card, x = 0) {
   const act = state.view === 'draft' ? t.take : state.main.includes(selected) ? t.cut : t.add;
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  box.innerHTML = card ? `<div class="card" ${frame(card)}>${face(card, false)}${low ? '' : image(card)}</div>${low ? `<button class="main" id="take">${act}</button>` : ''}` : '';
+  box.innerHTML = card ? `<div class="card" ${frame(card)}>${face(card, false)}${low ? '' : image(card)}</div>${low && !ARENA ? `<button class="main" id="take">${act}</button>` : ''}` : '';
   document.body.style.setProperty('--sheet', `${card && low ? box.offsetHeight : 0}px`); // 選んだカードが、この欄に隠れないようにする
 }
 
@@ -578,12 +596,12 @@ function renderScore() {
   if (mode === 'draft') {
     const same = engine('deck', pool().map(x => x.card.id));
     report.same = same.win > report.mine.win ? same : report.mine; // 探さない4色以上のデッキなどが、見つかった最善を上回ることがある
-    for (let turn = 0; turn < TURNS; turn++) if (picks[turn] >= 0) outlook(turn, 3);
+    for (let turn = 0; turn < TURNS; turn++) if (!ARENA && picks[turn] >= 0) outlook(turn, 3);
   }
   // シェアされた結果では、自分の遊びが途中か同じ番号なら、そこに戻る。ほかは、同じ番号を始める
   const next = !shared() ? 'random' : unfinished(mine) || mine?.table === table ? 'back' : 'here';
   const text = encodeURIComponent(t.message(t.title, $('#registry').textContent, report.mine.win.toFixed(1))), url = encodeURIComponent(link());
-  tools(`
+  tools(ARENA ? '' : `
     <button ${shared() ? 'class="main"' : ''} id="next" data-next="${next}">${t[next]}</button>
     <details id="share">
       <summary><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15 4 5 10l10 6" fill="none"/><circle cx="15" cy="4" r="2"/><circle cx="5" cy="10" r="2"/><circle cx="15" cy="16" r="2"/></svg>${t.share}</summary>
@@ -596,7 +614,7 @@ function renderScore() {
 
 /** 時間のかかる計算の答えが届くたびに、関わるところを描き直す */
 function paintScore() {
-  const draft = state.mode === 'draft', others = { human: rival('human', 1), best: rival('best', 1), ...(draft && { ai: lookahead() }) };
+  const draft = state.mode === 'draft', others = ARENA ? {} : { human: rival('human', 1), best: rival('best', 1), ...(draft && { ai: lookahead() }) };
   const known = Object.values(others).filter(Boolean).length;
   if (known !== report.known) {
     const focus = document.activeElement;
@@ -604,12 +622,12 @@ function paintScore() {
     paintResult();
     refocus(focus);
   }
-  if (!$('#review > div')) (draft ? paintReview : paintChanges)();
+  if (!ARENA && !$('#review > div')) (draft ? paintReview : paintChanges)();
 }
 
 function paintResult() {
   const { mine, same, human, ai, best, open } = report, odd = unusual(mine.deck), spread = crowd();
-  const rows = Object.entries({ best, ...(state.mode === 'draft' && { ai, same }), mine, human }).sort(([, a], [, b]) => (b?.win ?? 0) - (a?.win ?? 0));
+  const rows = Object.entries(ARENA ? { same, mine } : { best, ...(state.mode === 'draft' && { ai, same }), mine, human }).sort(([, a], [, b]) => (b?.win ?? 0) - (a?.win ?? 0));
   const wins = rows.map(([, answer]) => answer?.win).filter(Boolean);
   const low = Math.min(44, Math.floor(Math.min(...wins)) - 1), high = Math.max(72, Math.ceil(Math.max(...wins)) + 1);
   const x = win => (win - low) / (high - low) * 100, you = x(mine.win);
@@ -799,6 +817,7 @@ function click({ target, clientX }) {
   } else if (id === 'again' || dataset.next === 'here') start(state.mode, state.table);
   else if (id === 'random' || id === 'next') start(state.mode);
   else if (id === 'undo') undo();
+  else if (id === 'small') toggleSmall();
   else if (id === 'take') state.view === 'draft' ? take(shown[selected]) : move(selected);
   else if (id === 'info') {
     settings.info = !settings.info;
@@ -809,8 +828,9 @@ function click({ target, clientX }) {
     } else render();
   } else if (button.closest('.pack')) {
     const i = +dataset.i;
-    if (i === selected) take(shown[i]);
-    else select(i, clientX);
+    if (i !== selected) select(i, clientX);
+    else if (ARENA) select(null);
+    else take(shown[i]);
   } else if (button.closest('#deck .curve') && dataset.i) {
     const i = +dataset.i;
     if (quick() || i === selected) move(i);
@@ -873,6 +893,76 @@ function unfold({ dataset: { deck: name }, parentElement: box }) {
   if (!name) return;
   report.open[box.open ? 'delete' : 'add'](name);
   if (!$('.contents', box)) box.insertAdjacentHTML('beforeend', contents(name));
+}
+
+/* ---- MTG Arena との同期 ---- */
+
+/** ドラフトに画面を合わせる。scripts/arena_sync.py が、変わるたびに全体を送ってくる。取り終わったら、自動で組んだデッキで
+    デッキ作成に進む。saved は保存した状態で、同じドラフトなら、組みかけのデッキを続ける */
+function sync(saved) {
+  const { name, picks = [], view = 'draft', main = [], lands = null } = saved ?? {};
+  state = own.draft = { mode: 'draft', name, picks, view, main, lands, packs: [] };
+  $('#tables').inert = true;
+  const source = new EventSource('arena');
+  source.onmessage = ({ data }) => {
+    const { name, picks = [], packs = [], problem } = JSON.parse(data);
+    const same = name === state.name && String(picks) === String(state.picks);
+    Object.assign(state, { name, picks, packs, problem });
+    selected = null;
+    if (!same) {
+      const done = picks.length === TURNS;
+      Object.assign(state, { view: done ? 'deck' : 'draft', main: [], lands: null });
+      if (done && !autoBuild()) outline();
+      scrollTo(0, 0);
+    }
+    render();
+  };
+  source.onerror = () => { // 自動でつなぎ直し、つながれば、また全体が届く
+    if (state.problem === 'closed') return;
+    Object.assign(state, { packs: [], problem: 'closed' });
+    if (state.view === 'draft') render();
+  };
+}
+
+/** パックを出せない間の知らせ */
+const waiting = () => `<p class="wait" role="status">${t.arena[state.problem ?? 'next']}</p>`;
+
+/** 小窓を開くか、閉じる。中身は、画面を描き直すたびに paintSmall が描く */
+async function toggleSmall() {
+  if (small) {
+    small.close();
+    return;
+  }
+  small = await documentPictureInPicture.requestWindow({ width: 240, height: 600 });
+  small.document.head.innerHTML = [...document.querySelectorAll('link[rel=stylesheet]')]
+    .map(({ href, media }) => `<link rel="stylesheet" href="${esc(href)}" media="${esc(media)}">`).join('');
+  small.document.body.className = 'small';
+  small.document.body.innerHTML = '<main></main>';
+  small.addEventListener('pagehide', () => {
+    small = null;
+    $('#small').setAttribute('aria-pressed', false);
+  });
+  $('#small').setAttribute('aria-pressed', true);
+  paintSmall();
+}
+
+/** 小窓の中身。取っている間は今のパック、取り終わったら、MTG Arena で同じデッキを組めるように、カードと枚数を出す */
+function paintSmall() {
+  if (!small) return;
+  const ids = state.picks.length === TURNS && deck().ids;
+  small.document.documentElement.lang = settings.lang;
+  $('main', small.document).innerHTML = ids ? `<h2>${t.deck} ${ids.length} / ${DECK}</h2>
+    ${columns(curve(grouped(ids)), ({ card, n }) => `<div class="strip" ${frame(card)}><b>${esc(card.name)}</b>${times(n)}</div>`)}`
+    : shown.length ? listing() : waiting();
+  if (!ids) small.scrollTo(0, 0);
+}
+
+/** 今のパックの一覧。カードは MTG Arena に出ているので、名前と値だけを、勝率の高い順に並べる */
+function listing() {
+  const [values, high] = readings(), win = i => values[i].win ?? -Infinity;
+  return `<table><tr><th></th>${Object.keys(values[0]).map(name => `<th>${t.figures[name][0]}</th>`).join('')}</tr>${[...shown.keys()].sort((a, b) => win(b) - win(a)).map(i =>
+    `<tr><td><div class="strip" ${frame(shown[i])}><b>${esc(shown[i].name)}</b></div></td>${Object.entries(values[i]).map(([name, value]) =>
+      `<td class="${high(name, value) ? 'high' : ''}">${written(name, value)}</td>`).join('')}</tr>`).join('')}</table>`;
 }
 
 async function read(url, progress) {
@@ -942,7 +1032,8 @@ async function boot() {
   const [mode, result] = await opened;
   $('#loading').hidden = true;
   $('header .wide').inert = false;
-  if (mode) enter(mode, result);
+  if (ARENA) sync(saved);
+  else if (mode) enter(mode, result);
   else follow();
   document.addEventListener('click', click);
   document.addEventListener('pointerover', hover);
@@ -961,6 +1052,10 @@ async function boot() {
   });
   addEventListener('hashchange', () => {
     if (location.hash === address()) return;
+    if (ARENA || location.hash === '#arena') { // 同期するかどうかは、開いたときに決まる
+      location.reload();
+      return;
+    }
     follow();
     scrollTo(0, 0);
   });
