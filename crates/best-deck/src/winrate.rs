@@ -271,10 +271,9 @@ pub fn short(size: usize, sources: usize, draws: usize, need: usize) -> f64 {
         .filter(|&k| k <= draws)
         .map(|k| comb(sources, k) * comb(size - sources, draws - k))
         .sum();
-    let denominator = comb(size, draws);
-    // 2^53 未満なら両方とも誤差なく浮動小数点数になり、割り算は Python の整数の割り算と同じく正しく丸められる。
-    assert!(denominator < 1 << 53, "デッキの枚数が多すぎます");
-    numerator as f64 / denominator as f64
+    // 60枚のデッキまでは、両方とも 2^53 未満なので誤差なく浮動小数点数になり、割り算は Python の整数の割り算と同じく
+    // 正しく丸められる。それより多いと、最後の桁がずれることがある。
+    numerator as f64 / comb(size, draws) as f64
 }
 
 /// 主な色: その色のマナ（混成を除く）を必要とするカードが4枚以上ある色。

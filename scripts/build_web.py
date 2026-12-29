@@ -1,4 +1,4 @@
-"""ドラフトのサイトを組み立てる: web/ のファイル、計算（crates/draft-web を WebAssembly にしたもの）、カードと実際のデッキのデータを
+"""サイトを組み立てる: web/ のファイル、計算（crates/draft-web を WebAssembly にしたもの）、カードと実際のデッキのデータを
 1つのフォルダーに集める。使い方は docs/web.md を参照。
 
     python3 scripts/build_web.py            # target/web に出力
@@ -21,8 +21,8 @@ import deck_winrate
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "trk"
 TARGET = "wasm32-unknown-unknown"
-TABLES = 2000  # サイトに入れる卓の数。先頭の卓から入れる
-STEP = 0.5  # 実際のデッキの推定勝率の分布の、1区間の幅（ポイント）
+TABLES = 2000  # サイトに入れる卓の数と、シールドのプールの数。それぞれ先頭から入れる
+POOLS = 1000  # 最高デッキとの差の分布を求める、シールドのプールの数
 MIN_DRAWN = 300  # 引いた枚数がこれ未満のカードは、誤差が大きいので勝率を出さない
 
 
@@ -35,6 +35,11 @@ def build_engine(tables, out):
         raise SystemExit(f"WebAssembly をビルドできません。初回は先に「rustup target add {TARGET}」を実行してください")
     built = Path(env.get("CARGO_TARGET_DIR", ROOT / "target")) / TARGET / "release" / "draft_web.wasm"
     shutil.copyfile(built, out)
+
+
+def edge(drawn, won, average):
+    """引いた試合の勝率と、全試合の平均との差（ポイント）。引いた枚数が足りなければ None。"""
+    return round(100 * (won / drawn - average), 1) if drawn >= MIN_DRAWN else None
 
 
 def winrates(cards):
@@ -52,8 +57,25 @@ def winrates(cards):
                 won.update(seen)
     average = games["1"] / games.total()
     keys = [str(card["id"]) for card in cards]
-    known = [drawn[k] >= MIN_DRAWN and "Basic" not in card["type_line"] for k, card in zip(keys, cards)]
-    return [round(100 * (won[k] / drawn[k] - average), 1) if ok else None for k, ok in zip(keys, known)]
+    return [None if "Basic" in card["type_line"] else edge(drawn[k], won[k], average) for k, card in zip(keys, cards)]
+
+
+def sealed_figures():
+    """シールドでの、カードの勝率（winrates と同じ数え方）と採用率（プールにあった枚数のうち、最初のデッキに入れた割合。%）。
+
+    並びはカードID。基本土地は None。
+    """
+    wins = losses = 0
+    with gzip.open(DATA / "sealed.csv.gz", "rt", encoding="utf8", newline="") as f:
+        for row in csv.DictReader(f):
+            wins += int(row["wins"])
+            losses += int(row["losses"])
+    figures = []
+    with (DATA / "sealed_cards.csv").open(encoding="utf8", newline="") as f:
+        for row in csv.DictReader(f):
+            pool, deck, drawn, won = [int(row[key]) for key in ("pool", "deck", "drawn", "won")]
+            figures.append({"win": edge(drawn, won, wins / (wins + losses)), "rate": round(100 * deck / pool)} if pool else None)
+    return figures
 
 
 def pick_odds():
@@ -81,7 +103,8 @@ def card_rows(cards, japanese):
         return {"name": card["name"], "type": card["type_line"], "text": card["oracle_text"], "image": card["image"]}
 
     rows = []
-    for card, ja, win, odds in zip(cards, japanese, winrates(cards), pick_odds(), strict=True):
+    figures = zip(cards, japanese, winrates(cards), pick_odds(), sealed_figures(), strict=True)
+    for card, ja, win, odds, sealed in figures:
         kind = card["type_line"]
         land = "Land" in kind
         colors = card.get("produced_mana", []) if land else card["colors"]
@@ -99,19 +122,31 @@ def card_rows(cards, japanese):
             "number": card["collector_number"],
             "win": win,
             "odds": odds,
+            "sealed": sealed,
         })
     return rows
 
 
-def deck_spread(cards, model):
-    """17Lands の利用者が使ったデッキの、推定勝率の分布。counts[k] は from + k × step からの区間のデッキの数。"""
-    counts = Counter()
-    with gzip.open(DATA / "decks.csv.gz", "rt", encoding="utf8", newline="") as f:
-        for row in csv.DictReader(f):
-            winrate = deck_winrate.evaluate([int(c) for c in row["cards"].split()], cards, model)[0]
-            counts[int(winrate // STEP)] += 1
+def spread(values, step):
+    """値の分布。counts[k] は from + k × step からの区間に入る値の数。"""
+    counts = Counter(int(value // step) for value in values)
     low, high = min(counts), max(counts)
-    return {"from": low * STEP, "step": STEP, "counts": [counts[k] for k in range(low, high + 1)]}
+    return {"from": low * step, "step": step, "counts": [counts[k] for k in range(low, high + 1)]}
+
+
+def deck_winrates(cards, model):
+    """17Lands の利用者がドラフトで使ったデッキの推定勝率。"""
+    with gzip.open(DATA / "decks.csv.gz", "rt", encoding="utf8", newline="") as f:
+        return [deck_winrate.evaluate([int(c) for c in row["cards"].split()], cards, model)[0] for row in csv.DictReader(f)]
+
+
+def sealed_gaps(pools):
+    """シールドの先頭の pools 個のプールで、17Lands の利用者のデッキの推定勝率から、最高デッキの推定勝率を引いた差。"""
+    command = ["cargo", "run", "--release", "--locked", "-p", "best-deck", "--bin", "sealed", "--", "--pools", str(pools)]
+    result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding="utf8")
+    if result.returncode:
+        raise SystemExit("シールドの最高デッキを求められません")
+    return [float(row["player"]) - float(row["winrate"]) for row in csv.DictReader(result.stdout.splitlines())]
 
 
 def address_tags(address):
@@ -123,9 +158,9 @@ def address_tags(address):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="ドラフトのサイトを組み立てる")
+    parser = argparse.ArgumentParser(description="サイトを組み立てる")
     parser.add_argument("--out", type=Path, default=ROOT / "target" / "web", help="出力先のフォルダー（既定は target/web）")
-    parser.add_argument("--tables", type=int, default=TABLES, help=f"入れる卓の数（既定は{TABLES}）")
+    parser.add_argument("--tables", type=int, default=TABLES, help=f"入れる卓の数と、シールドのプールの数（既定は{TABLES}）")
     parser.add_argument("--address", metavar="URL",
                         help="ページを公開するアドレス。シェアのリンクと、SNS でリンクに付く画像の場所に使う")
     args = parser.parse_args()
@@ -136,7 +171,8 @@ def main():
     rows = card_rows(cards, japanese)
     lines = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
     (args.out / "cards.json").write_text(f"[\n{lines}\n]\n", encoding="utf8")
-    (args.out / "decks.json").write_text(json.dumps(deck_spread(cards, model)) + "\n", encoding="utf8")
+    decks = {"draft": spread(deck_winrates(cards, model), 0.5), "sealed": spread(sealed_gaps(min(args.tables, POOLS)), 1)}
+    (args.out / "decks.json").write_text(json.dumps(decks) + "\n", encoding="utf8")
     for path in sorted((ROOT / "web").iterdir()):
         shutil.copyfile(path, args.out / path.name)
     if args.address:

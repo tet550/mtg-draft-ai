@@ -1,8 +1,8 @@
 # mtg-draft-ai
 
-MTG Arena の Star Trek (TRK) ドラフトを、17Lands の公開データを使って研究するプロジェクト。0から再構築中で、以前の Rust の実装は [コミット b43de92](https://github.com/tet550/mtg-draft-ai/tree/b43de9207469cc6872feb6a92ce3d4918709217e) にあります。
+MTG Arena の Star Trek (TRK) のドラフトとシールドを、17Lands の公開データを使って研究するプロジェクト。0から再構築中で、以前の Rust の実装は [コミット b43de92](https://github.com/tet550/mtg-draft-ai/tree/b43de9207469cc6872feb6a92ce3d4918709217e) にあります。
 
-自分でドラフトして採点できるサイト「ドラフト模試」: https://tet550.github.io/mtg-draft-ai/
+自分でドラフトやシールドをして採点できるサイト「リミテッド模試」: https://tet550.github.io/mtg-draft-ai/
 
 ## 成果物
 
@@ -12,7 +12,8 @@ MTG Arena の Star Trek (TRK) ドラフトを、17Lands の公開データを使
 | ドラフト環境 | 17Lands の実際のドラフトで取り方を試し、組めるデッキの推定勝率で比べる | [draft.md](docs/draft.md) | [検証](archive/best_deck_validation.md) |
 | 最高デッキ | 卓ごとの、取れたカードで組める推定勝率の最も高いデッキ（ピックの上限の目安）を探す | [best_deck.md](docs/best_deck.md) | [検証](archive/best_deck_validation.md) |
 | ピック（先読み） | 取ったカードと今のパックから、候補を順位付けする | [pick.md](docs/pick.md) | [方式の比較](archive/pick_methods.md)、[検証](archive/pick_validation.md) |
-| ドラフトのサイト | ブラウザで自分でドラフトし、デッキを組んで採点する | [web.md](docs/web.md) | - |
+| シールドの最高デッキ | 17Lands の実際のシールドのプールから組める、推定勝率の最も高いデッキを探す | [sealed.md](docs/sealed.md) | [検証](archive/sealed.md) |
+| サイト | ブラウザで自分でドラフトかシールドをし、デッキを組んで採点する | [web.md](docs/web.md) | - |
 
 ## デッキ評価関数
 
@@ -51,9 +52,20 @@ cargo run --release --locked -p best-deck --bin pick -- --table 3
 
 ファイルの形式、見込みの読み方、仕組み、精度は [ピックの使い方](docs/pick.md) にまとめています。
 
-## ドラフトのサイト
+## シールドの最高デッキ
 
-ブラウザで、17Lands の実際のパックから42枚を取り、デッキを組んで、推定勝率で採点します。カードには、17Lands の勝率（平均との差）とピック率、実際のドラフトで取られたカードの印を重ねて表示します。採点では、同じパックの17Lands の利用者、先読み（画面では「AI予想」）、最高デッキ（画面では「理論最善デッキ」）と比べます。1手ごとに、先読みと最高デッキがどのカードを取るかも振り返れます。計算はすべてブラウザの中で行い、カードの画像は Scryfall から読み込みます。画面とカードは、日本語と英語を切り替えられます。
+17Lands の利用者が実際に開けたシールドのプールから組める、推定勝率が最も高いデッキを探します。色の数は決めずに、タッチや3色以上も含めて探します。推定勝率は、ドラフトと同じデッキ評価関数で計算します。
+
+```sh
+# プール4の最高デッキ（Rust 版のみ）
+cargo run --release --locked -p best-deck --bin sealed -- --pool 4
+```
+
+デッキの条件、探し方、精度、シールドでの評価関数の当たり具合は [シールドの最高デッキの使い方](docs/sealed.md) にまとめています。
+
+## サイト
+
+ブラウザで、17Lands の実際のパックから42枚を取るか、実際のシールドのプールを開けて、デッキを組み、推定勝率で採点します。採点では、同じパックやプールを使った17Lands の利用者、最高デッキ（画面では「理論最善デッキ」）、先読み（画面では「AI予想」。ドラフトだけ）と比べて、カードごとに振り返れます。カードには、17Lands の勝率（平均との差）と、ピック率か採用率を重ねて表示します。計算はすべてブラウザの中で行い、カードの画像は Scryfall から読み込みます。画面とカードは、日本語と英語を切り替えられます。
 
 ```sh
 # 初回だけ: WebAssembly を作れるようにする
@@ -63,12 +75,12 @@ python3 scripts/build_web.py
 python3 -m http.server -d target/web
 ```
 
-main が変わるたびに、[GitHub Pages に公開](docs/web.md#github-pages-で公開する)します。画面の使い方、仕組み、コマンドとの違いは [ドラフトのサイトの使い方](docs/web.md) にまとめています。
+main が変わるたびに、[GitHub Pages に公開](docs/web.md#github-pages-で公開する)します。画面の使い方、仕組み、コマンドとの違いは [サイトの使い方](docs/web.md) にまとめています。
 
 ## データ取得
 
 ```sh
-# Python 3.11以降。追加パッケージ不要。元CSV（約84MB）は data/raw に保存し Git 管理外
+# Python 3.11以降。追加パッケージ不要。元CSV（約98MB）は data/raw に保存し Git 管理外
 python3 scripts/fetch_trk.py
 # 日英のカードテキストなどを Scryfall から取得（cards.txt が必要）
 python3 scripts/fetch_cards.py
@@ -79,7 +91,7 @@ python3 -m unittest discover -s scripts
 
 元CSVは SHA256 を照合し、配布元が更新されていれば停止します。同梱データは2026-12-08更新版から生成しました。
 
-対象は1手1枚取りの8人ドラフト、PremierDraft・ContenderDraft（BO1）と TradDraft（BO3）です。PickTwoDraft とシールドは含みません。
+ドラフトの対象は1手1枚取りの8人ドラフト、PremierDraft・ContenderDraft（BO1）と TradDraft（BO3）で、PickTwoDraft は含みません。シールドの対象は6パックの Sealed・ArenaDirect_Sealed・QualifierPlayInSealed（BO1）と TradSealed（BO3）です。
 
 ## 同梱データ（data/trk）
 
@@ -92,10 +104,12 @@ python3 -m unittest discover -s scripts
 | `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, player_games, player_win_rate, picks |
 | `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
 | `games.csv.gz` | 221,574 | draft_id, build_index, match_number, game_number, on_play, won, hand, drawn |
+| `sealed.csv.gz` | 33,274 | draft_id, event_type, wins, losses, pool, deck |
+| `sealed_cards.csv` | 341 | id, name, pool, deck, drawn, won |
 | `deck_model.json` | - | デッキ評価関数の点数。`scripts/fit_deck_winrate.py` で推定 |
 | `pick_rates.csv` | 341 | id, name, seen, taken, rate, p1〜p14 |
 
-- `cards` と `picks` は空白区切りのカードID。同じカードは枚数分繰り返します。
+- `cards`、`picks`、`sealed.csv.gz` の `pool` と `deck` は空白区切りのカードID。同じカードは枚数分繰り返します。
 - **cards.json**: Scryfall の英語版。`id` と `name` は `cards.txt` と同じで、ほかは [Scryfall の項目名](https://scryfall.com/docs/api/cards)のまま（マナコスト、タイプ、テキスト、色、キーワード、レアリティ、P/T、出せるマナなど）。TRK 311枚と、パックに入るボーナスシート SDS 30枚。複数の版があるカードは番号が最小の版です。`image` は、Scryfall にある英語版の画像（672×936の WebP）の場所です。
 - **cards_ja.json**: `id`、`name`、`type_line`、`oracle_text`、`image` のみ。コストなどは同じ `id` の `cards.json` を参照します。
   - 名前とテキストは Scryfall の日本語版。未収録の「All Good Things . . .」は [Gatherer](https://gatherer.wizards.com/TRK/ja-jp/226/all-good-things) の日本語版です。英語版と食い違う Drivnod のコストと自身の名前、Those Old Scientists の章番号は補正しました。
@@ -106,6 +120,8 @@ python3 -m unittest discover -s scripts
 - **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。`player_games`・`player_win_rate` は17Landsが付けたプレイヤーの試合数と勝率の区分。
 - **decks**: 使用したメインデッキ（基本土地を含む）。同じドラフトで組み替えると `build_index` が変わります。サイドボードは `picks` とデッキの差分です。色は17Landsの判定で、main が主な色、splash がタッチ色（WUBRG順、空はタッチなし）。
 - **games**: 1行1試合。`on_play` は1が先攻、0が後攻。`won` は1が勝ち。`hand` は初手、`drawn` は通常のドローで見たメインデッキのカードID。`draft_id` と `build_index` で decks に対応します。
+- **sealed**: シールドのプールと、最初に使ったデッキ（試合の記録がある組み方のうち `build_index` が最小のもの）。`pool` は、6パックのカードから基本土地を除いたもの。`deck` は基本土地を含みます。`wins`・`losses` は、組み替えたあとも含めた、記録のある全試合の数です。最初のデッキが60枚を超える3プールは除きました。行は draft_id の順で、行の位置が[シールドの最高デッキ](docs/sealed.md)のプールの番号です。
+- **sealed_cards**: シールドでの、カードごとの枚数。`pool` はプールにあった枚数、`deck` はそのうち最初のデッキに入った枚数（どちらも基本土地は0）。`drawn` は全試合で初手か通常のドローで引いた枚数、`won` はそのうち勝った試合の枚数です。
 - **pick_rates**: パックにあったカードを、プレイヤーが取った割合。元CSVの全ピック（1,724,194回）から数えました。`seen` はパックにあった回数（同じカードが複数枚あっても1回）、`taken` は取った回数、`rate` は全体の割合、`p1`〜`p14` はラウンド内の手番ごとの割合です。パックにあった回数が30回未満の手番は空欄です。
 
 ### 元データの注意点

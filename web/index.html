@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ドラフト模試 | TRK</title>
-<meta name="description" property="og:description" content="マジック：ザ・ギャザリングのスター・トレック（TRK）を1人でドラフトし、組んだデッキを推定勝率で採点する、非公式のファンページ。17Lands の実際のパックから42枚を取り、理論最善デッキや17Lands の利用者のデッキと比べられます。Unofficial fan page: draft Magic: The Gathering | Star Trek (TRK) solo with real 17Lands packs and grade your deck.">
-<meta property="og:title" content="ドラフト模試 | Draft Exam (TRK)">
+<title>リミテッド模試 | TRK</title>
+<meta name="description" property="og:description" content="マジック：ザ・ギャザリングのスター・トレック（TRK）のドラフトとシールドを1人で遊び、組んだデッキを推定勝率で採点する、非公式のファンページ。17Lands の実際のパックを使い、理論最善デッキや17Lands の利用者のデッキと比べられます。Unofficial fan page: draft or play sealed with real 17Lands packs of Magic: The Gathering | Star Trek (TRK), solo, and get your deck graded.">
+<meta property="og:title" content="リミテッド模試 | Limited Exam (TRK)">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<script>if (!/^#t\d/.test(location.hash)) document.documentElement.className = 'cover'; // 卓や結果のリンクなら、表紙を出さない</script>
+<script>if (!/^#[ts]\d/.test(location.hash)) document.documentElement.className = 'cover'; // 卓、プール、結果のリンクなら、表紙を出さない</script>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;600;700&amp;family=Michroma&amp;display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;text=%2B%E2%88%92%C2%B1%C3%97&amp;display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;display=swap" id="latin" media="not all">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1:wght@900&amp;text=%E3%83%89%E3%83%A9%E3%83%95%E3%83%88%E6%A8%A1%E8%A9%A6Draft%20Exam&amp;display=block">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1:wght@900&amp;text=%E3%83%AA%E3%83%9F%E3%83%86%E3%83%83%E3%83%89%E6%A8%A1%E8%A9%A6Limited%20Exam&amp;display=block">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -36,7 +36,8 @@
   <button lang="en">Language</button>
   <h1 data-text="title"></h1>
   <p data-text="about"></p>
-  <button id="enter"></button>
+  <button data-mode="draft"></button>
+  <button data-mode="sealed"></button>
   <button id="last" data-text="last"></button>
   <div id="hill" class="numerals" aria-hidden="true"><b>?%</b></div>
 </div>
@@ -50,6 +51,7 @@
         <button id="random" class="main" data-text="random"></button>
         <button id="again" data-text="again"></button>
         <form id="choose"><input id="number" type="number" inputmode="numeric" min="0" step="1" required data-label="table"><button data-text="open"></button></form>
+        <button id="other" data-mode="sealed"></button>
       </div>
     </details>
     <nav data-label="steps">

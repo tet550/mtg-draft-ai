@@ -1,4 +1,4 @@
-//! ドラフトのサイト（web/）の計算。best-deck を WebAssembly にして、ブラウザの中で動かす。使い方は docs/web.md を参照。
+//! サイト（web/）の計算。best-deck を WebAssembly にして、ブラウザの中で動かす。使い方は docs/web.md を参照。
 //!
 //! 命令は「名前 整数 整数 …」、答えは JSON の文字列でやり取りする（web/engine.js）。失敗したときの答えは
 //! `{"error": "説明"}`。取れるカードがない手番のピックは -1 で表す。
@@ -14,11 +14,15 @@
 //! | `best 卓` | 最高デッキの `deck` と `win`、手番ごとの、デッキに入れるために取るカード `picks`（ない手番は -1） |
 //! | `deck カード…` | 取ったカードで組める最も推定勝率の高いデッキの `deck` と `win`（組めなければ null） |
 //! | `lands 枚数 カード…` | 基本土地の色ごとの枚数（白、青、黒、赤、緑の順） |
-//! | `score カード…` | 40枚のデッキの推定勝率 `win`、平均勝率に足す内訳 `parts`、カードの点数 `points` |
+//! | `score カード…` | 40枚以上のデッキの推定勝率 `win`、平均勝率に足す内訳 `parts`、カードの点数 `points` |
+//! | `pools` | シールドのプールの数 |
+//! | `pool プール` | プールのカードID（基本土地を除く） |
+//! | `pool-human プール` | 17Lands の利用者が初めに使ったデッキの `deck` と `win`、勝った試合と負けた試合の数 `wins` と `losses` |
+//! | `pool-best プール` | プールのカードで組める最高デッキの `deck` と `win`（組めなければ null） |
 
-use best_deck::data::{Card, DECK, TURNS, Table, data, table, tables};
+use best_deck::data::{Card, DECK, LARGEST, TURNS, Table, data, pool, pools, table, tables};
 use best_deck::pick::{Picker, SAMPLES};
-use best_deck::{draft, pool_deck, solve, winrate};
+use best_deck::{draft, pool_deck, sealed, solve, winrate};
 use std::cell::RefCell;
 
 thread_local! {
@@ -101,6 +105,19 @@ fn answer(text: &str) -> Result<String, String> {
             Ok(list(&lands(&cards(rest)?, n)))
         }
         "score" => score(&cards(&values)?),
+        "pools" => Ok(pools().to_string()),
+        "pool" => Ok(list(&pool(first()?.0)?.cards)),
+        "pool-human" => {
+            let p = pool(first()?.0)?;
+            Ok(format!(
+                "{{\"deck\":{},\"win\":{:.4},\"wins\":{},\"losses\":{}}}",
+                list(&p.deck),
+                winrate::evaluate(&p.deck).winrate,
+                p.wins,
+                p.losses
+            ))
+        }
+        "pool-best" => Ok(result(sealed::solve(&pool(first()?.0)?.cards).ok())),
         _ => Err(format!("不明な命令です: {name}")),
     }
 }
@@ -214,9 +231,9 @@ fn lands(cards: &[Card], n: usize) -> [usize; 5] {
 }
 
 fn score(deck: &[Card]) -> Result<String, String> {
-    if deck.len() != DECK {
+    if !(DECK..=LARGEST).contains(&deck.len()) {
         return Err(format!(
-            "デッキは{DECK}枚にしてください（今は{}枚）",
+            "デッキは{DECK}枚から{LARGEST}枚までにしてください（今は{}枚）",
             deck.len()
         ));
     }

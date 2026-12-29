@@ -1,14 +1,15 @@
-// 画面の文字。日本語と英語に、同じ名前のものを置く。カードの名前、タイプ、文面、画像は cards.json にある。
+// 画面の文字。日本語と英語に、同じ名前のものを置く。modes には、ドラフトとシールドで違うものを置く。
+// カードの名前、タイプ、文面、画像は cards.json にある。
 
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 export const TEXT = {
   ja: {
-    title: 'ドラフト模試',
+    title: 'リミテッド模試',
     other: 'English', // もう一方の言語
-    about: '実際のパックでドラフトして、デッキを採点',
-    enter: 'ドラフトを始める',
-    resume: '続きから',
+    about: '実際のパックからデッキを組んで、採点',
+    enter: { draft: 'ドラフトを始める', sealed: 'シールドを始める' },
+    resume: { draft: 'ドラフトの続き', sealed: 'シールドの続き' },
     last: '前回の結果',
     loading: '読み込み中',
     failed: why => `読み込めませんでした。ページを開き直してください。（${why}）`,
@@ -16,12 +17,8 @@ export const TEXT = {
     modified: '加工あり',
     source: 'カード',
 
-    change: '卓を変える',
-    losing: '今のドラフトは消えます',
-    random: '別の卓',
     again: '最初から',
     number: '番号',
-    table: '卓の番号',
     open: '開く',
     steps: '手順',
     draft: 'ドラフト',
@@ -30,6 +27,7 @@ export const TEXT = {
 
     colors: ['白', '青', '黒', '赤', '緑'],
     basics: ['平地', '島', '沼', '山', '森'],
+    multicolor: '多色',
     colorless: '無色',
     tap: 'タップ',
     either: (a, b) => `${a}か${b}`,
@@ -41,12 +39,10 @@ export const TEXT = {
     figures: {
       ai: ['AI予想', '取ったあとに仕上がるデッキの推定勝率。全試合の平均との差'],
       win: ['勝率', '17Lands で、カードを引いた試合の勝率。全試合の平均との差'],
-      rate: ['ピック率', '17Lands の利用者が、このパックから取る割合。合計は100%'],
     },
     tags: {
       ai: ['AI予想', 'AI予想が最も高いカード'],
       best: ['理論最善', '推定勝率が最も高いデッキを組むために、この手番で取るカード'],
-      human: ['17Lands利用者', '17Lands の利用者が、この卓を実際にドラフトしたときに取ったカード'],
     },
     progress: (n, all) => `${n} / ${all}手`,
     undo: '1手戻す',
@@ -58,7 +54,6 @@ export const TEXT = {
     auto: '自動で組む',
     stuck: '自動では組めません',
     pictures: '画像',
-    sideboard: '使わないカード',
     fewer: land => `${land}を1枚減らす`,
     more: land => `${land}を1枚増やす`,
     split: '自動',
@@ -81,11 +76,10 @@ export const TEXT = {
     message: (title, table, win) => `${title} ${table} 推定勝率${win}%`,
     link: 'リンクをコピー',
     linked: 'リンクをコピーしました',
-    here: 'この卓でドラフト', // これと次は、シェアされた結果を見ているとき
-    back: '自分のドラフトに戻る',
     spread: '17Lands のデッキ',
     top: '上位',
     rows: { best: '理論最善デッキ', ai: 'AI予想', same: '同じカードの最善', mine: 'あなた', theirs: 'このデッキ', human: '17Lands利用者' },
+    record: (wins, losses) => `${wins}勝${losses}敗`,
     none: '組めません',
     working: '計算中',
     add: '入れる',
@@ -97,16 +91,44 @@ export const TEXT = {
     copied: 'コピーしました',
     uncopied: 'コピーできませんでした',
     list: 'デッキ', // MTG Arena に貼り付けるリストの1行目
-    review: 'ピックの振り返り',
     round: n => `${n}パック目`,
+    equal: '違いはありません',
+
+    /** here と back は、シェアされた結果を見ているときに、同じ卓かプールを始めるボタンと、自分のものに戻るボタン */
+    modes: {
+      draft: {
+        change: '卓を変える',
+        losing: '今のドラフトは消えます',
+        random: '別の卓',
+        table: '卓の番号',
+        here: 'この卓でドラフト',
+        back: '自分のドラフトに戻る',
+        rate: ['ピック率', '17Lands の利用者が、このパックから取る割合。合計は100%'],
+        human: ['17Lands利用者', '17Lands の利用者が、この卓を実際にドラフトしたときに取ったカード'],
+        rest: '使わないカード',
+        review: 'ピックの振り返り',
+      },
+      sealed: {
+        change: 'プールを変える',
+        losing: '今のデッキは消えます',
+        random: '別のプール',
+        table: 'プールの番号',
+        here: 'このプールで組む',
+        back: '自分のデッキに戻る',
+        rate: ['採用率', '17Lands の利用者が、このカードを持っていたときに、デッキに入れた割合'],
+        human: ['17Lands利用者', '17Lands の利用者が、このプールで実際にデッキに入れたカード'],
+        rest: 'カードプール',
+        review: '理論最善との違い',
+      },
+    },
   },
 
   en: {
-    title: 'Draft Exam',
+    title: 'Limited Exam',
     other: '日本語',
-    about: 'Draft real packs and get your deck graded',
-    enter: 'Start drafting',
-    resume: 'Resume',
+    about: 'Build a deck from real packs and get it graded',
+    enter: { draft: 'Start draft', sealed: 'Start sealed' },
+    resume: { draft: 'Resume draft', sealed: 'Resume sealed' },
     last: 'Last result',
     loading: 'Loading',
     failed: why => `Couldn’t load. Please reopen the page. (${why})`,
@@ -114,12 +136,8 @@ export const TEXT = {
     modified: 'modified',
     source: 'Cards',
 
-    change: 'Change draft',
-    losing: 'Your current draft will be lost',
-    random: 'New draft',
     again: 'Start over',
     number: 'Number',
-    table: 'Draft number',
     open: 'Open',
     steps: 'Steps',
     draft: 'Draft',
@@ -128,6 +146,7 @@ export const TEXT = {
 
     colors: ['White', 'Blue', 'Black', 'Red', 'Green'],
     basics: ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'],
+    multicolor: 'Multicolor',
     colorless: 'Colorless',
     tap: 'Tap',
     either: (a, b) => `${a} or ${b}`,
@@ -138,12 +157,10 @@ export const TEXT = {
     figures: {
       ai: ['AI', 'Estimated win rate of the deck you would end up with after taking this card, compared with the average of all games'],
       win: ['Win rate', 'Win rate on 17Lands in games where this card was drawn, compared with the average of all games'],
-      rate: ['Pick rate', 'How often 17Lands players take this card from this pack. Adds up to 100%'],
     },
     tags: {
       ai: ['AI', 'The card the AI rates highest'],
       best: ['Best deck', 'The card to take here to build the deck with the highest estimated win rate'],
-      human: ['17Lands player', 'The card the 17Lands player took here'],
     },
     progress: (n, all) => `${n} of ${all} picks`,
     undo: 'Undo',
@@ -155,7 +172,6 @@ export const TEXT = {
     auto: 'Auto-build',
     stuck: 'Can’t build a deck automatically',
     pictures: 'Images',
-    sideboard: 'Sideboard',
     fewer: land => `Remove 1 ${land}`,
     more: land => `Add 1 ${land}`,
     split: 'Auto',
@@ -178,11 +194,10 @@ export const TEXT = {
     message: (title, table, win) => `${title} ${table}: estimated win rate ${win}%`,
     link: 'Copy link',
     linked: 'Link copied',
-    here: 'Try this draft',
-    back: 'Back to my draft',
     spread: '17Lands decks',
     top: 'Top',
     rows: { best: 'Best possible deck', ai: 'AI drafter', same: 'Best from these picks', mine: 'You', theirs: 'This deck', human: '17Lands player' },
+    record: (wins, losses) => `${wins}–${losses}`,
     none: 'Can’t build',
     working: 'Calculating',
     add: 'Add',
@@ -205,7 +220,34 @@ export const TEXT = {
     copied: 'Copied',
     uncopied: 'Couldn’t copy',
     list: 'Deck',
-    review: 'Pick review',
     round: n => `Pack ${n}`,
+    equal: 'No differences',
+
+    modes: {
+      draft: {
+        change: 'Change draft',
+        losing: 'Your current draft will be lost',
+        random: 'New draft',
+        table: 'Draft number',
+        here: 'Try this draft',
+        back: 'Back to my draft',
+        rate: ['Pick rate', 'How often 17Lands players take this card from this pack. Adds up to 100%'],
+        human: ['17Lands player', 'The card the 17Lands player took here'],
+        rest: 'Sideboard',
+        review: 'Pick review',
+      },
+      sealed: {
+        change: 'Change pool',
+        losing: 'Your current deck will be lost',
+        random: 'New pool',
+        table: 'Pool number',
+        here: 'Try this pool',
+        back: 'Back to my deck',
+        rate: ['Play rate', 'How often 17Lands players put this card in their deck when they had it'],
+        human: ['17Lands player', 'The 17Lands player put this card in their deck'],
+        rest: 'Card pool',
+        review: 'Compared with the best deck',
+      },
+    },
   },
 };

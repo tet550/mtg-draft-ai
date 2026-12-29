@@ -1,4 +1,4 @@
-# ドラフトのサイトを組み立てて、GitHub Pages に公開する。準備と使い方は docs/web.md を参照
+# サイトを組み立てて、GitHub Pages に公開する。準備と使い方は docs/web.md を参照
 name: GitHub Pages
 
 on:
