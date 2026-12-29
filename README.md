@@ -54,7 +54,7 @@ cargo run --release --locked -p best-deck --bin pick -- --table 3
 
 ## シールドの最高デッキ
 
-17Lands の利用者が実際に開けたシールドのプールから組める、推定勝率が最も高いデッキを探します。色の数は決めずに、タッチや3色以上も含めて探します。推定勝率は、ドラフトと同じデッキ評価関数で計算します。
+17Lands の利用者が実際に開けたシールドのプールから組める、推定勝率が最も高いデッキを探します。ドラフトの最高デッキは3色までですが、こちらは色の数に上限がありません。推定勝率は、ドラフトと同じデッキ評価関数で計算します。
 
 ```sh
 # プール4の最高デッキ（Rust 版のみ）
@@ -80,7 +80,7 @@ main が変わるたびに、[GitHub Pages に公開](docs/web.md#github-pages-�
 ## データ取得
 
 ```sh
-# Python 3.11以降。追加パッケージ不要。元CSV（約98MB）は data/raw に保存し Git 管理外
+# Python 3.11以降。追加パッケージ不要。元CSV（約128MB）は data/raw に保存し Git 管理外
 python3 scripts/fetch_trk.py
 # 日英のカードテキストなどを Scryfall から取得（cards.txt が必要）
 python3 scripts/fetch_cards.py
@@ -89,9 +89,18 @@ python3 scripts/pick_rates.py
 python3 -m unittest discover -s scripts
 ```
 
-元CSVは SHA256 を照合し、配布元が更新されていれば停止します。同梱データは2026-12-08更新版から生成しました。
+元CSVは SHA256 を照合し、配布元が更新されていれば停止します。同梱データは2026-12-26更新版（ドラフトは2026-11-10〜12-25、シールドは11-10〜12-16）から生成しました。
 
 ドラフトの対象は1手1枚取りの8人ドラフト、PremierDraft・ContenderDraft（BO1）と TradDraft（BO3）で、PickTwoDraft は含みません。シールドの対象は6パックの Sealed・ArenaDirect_Sealed・QualifierPlayInSealed（BO1）と TradSealed（BO3）です。
+
+### 17Lands の新しいデータに更新する
+
+1. `data/raw` の古いCSVを消して `python3 scripts/fetch_trk.py` を実行します。ダウンロードした後に、SHA256 が違うので停止します。
+2. `scripts/fetch_trk.py` の SHA256 を `sha256sum data/raw/*.csv.gz` の値に書き換えて、もう一度実行します。`cards.txt` が変わったときは、`python3 scripts/fetch_cards.py` も実行します。
+3. `python3 scripts/pick_rates.py` と `python3 scripts/fit_deck_winrate.py`（NumPyが必要）で、取得率と、デッキ評価関数の点数を作り直します。
+4. [集計の記録](archive/README.md)も、作り直すコマンドのあるものは作り直せます。
+
+卓とプールの番号は変わりません。サイトのリンクと途中のドラフトが番号を使っているので、今ある行は動かさずに、新しい行を後ろに足します。配布元から消えたドラフトの番号だけは、別の新しいドラフトになります。点数が変わるので、同じデッキの推定勝率は少し変わります。
 
 ## 同梱データ（data/trk）
 
@@ -100,12 +109,13 @@ python3 -m unittest discover -s scripts
 | `cards.txt` | 341 | カード名。先頭行をID 0とする |
 | `cards.json` | 341 | カードのルール情報と、英語版の画像の場所。ID順の配列 |
 | `cards_ja.json` | 341 | 日本語のカード名・タイプ・テキストと、画像の場所。ID順の配列 |
-| `packs.csv.gz` | 41,021 | draft_id, event_type, picks, packs |
-| `drafts.csv.gz` | 41,053 | draft_id, event_type, wins, losses, player_games, player_win_rate, picks |
-| `decks.csv.gz` | 54,397 | draft_id, build_index, main_colors, splash_colors, cards |
-| `games.csv.gz` | 221,574 | draft_id, build_index, match_number, game_number, on_play, won, hand, drawn |
-| `sealed.csv.gz` | 33,274 | draft_id, event_type, wins, losses, pool, deck |
-| `sealed_cards.csv` | 341 | id, name, pool, deck, drawn, won |
+| `packs.csv.gz` | 55,514 | draft_id, event_type, picks, packs |
+| `drafts.csv.gz` | 55,557 | draft_id, event_type, wins, losses, player_games, player_win_rate, picks |
+| `decks.csv.gz` | 73,530 | draft_id, build_index, main_colors, splash_colors, cards |
+| `games.csv.gz` | 300,642 | draft_id, build_index, match_number, game_number, on_play, won, hand, drawn |
+| `sealed.csv.gz` | 33,274 | draft_id, event_type, wins, losses, player_games, player_win_rate, pool, deck |
+| `sealed_decks.csv.gz` | 42,739 | `decks.csv.gz` と同じ |
+| `sealed_games.csv.gz` | 138,961 | `games.csv.gz` と同じ |
 | `deck_model.json` | - | デッキ評価関数の点数。`scripts/fit_deck_winrate.py` で推定 |
 | `pick_rates.csv` | 341 | id, name, seen, taken, rate, p1〜p14 |
 
@@ -116,21 +126,21 @@ python3 -m unittest discover -s scripts
   - タイプ行は Scryfall にないため、`scripts/types_ja.py` の対訳から組み立てています。
   - `image` は Scryfall にある日本語版の画像（672×936の WebP）の場所。「All Good Things . . .」は英語版の画像です。
   - 基本土地5枚は `oracle_text` が空です。注釈文は英語版にあっても省略されていることがあります。
-- **packs**: 17Lands の利用者が各手番に見たパックとピック。42手そろっていて、8手後に戻ってきたパックが初めのパックからピックを除いたものに含まれるドラフトのみです。`picks` は手番順の42枚、`packs` は手番順の42個のパック（`|` 区切り、各パックはカードIDの昇順）。行は draft_id の順で、行の位置が[ドラフト環境](docs/draft.md)の卓の番号です。
+- **packs**: 17Lands の利用者が各手番に見たパックとピック。42手そろっていて、8手後に戻ってきたパックが初めのパックからピックを除いたものに含まれるドラフトのみです。`picks` は手番順の42枚、`packs` は手番順の42個のパック（`|` 区切り、各パックはカードIDの昇順）。行の位置が[ドラフト環境](docs/draft.md)の卓の番号です。元CSVは時刻順なので、番号の近い卓が同じ時期に偏らないように、draft_id の順に並べています（[更新](#17lands-の新しいデータに更新する)で足した行は、足した分の中で draft_id の順）。
 - **drafts**: `picks` は取得順のプール。`wins`・`losses` はイベント戦績。`player_games`・`player_win_rate` は17Landsが付けたプレイヤーの試合数と勝率の区分。
 - **decks**: 使用したメインデッキ（基本土地を含む）。同じドラフトで組み替えると `build_index` が変わります。サイドボードは `picks` とデッキの差分です。色は17Landsの判定で、main が主な色、splash がタッチ色（WUBRG順、空はタッチなし）。
 - **games**: 1行1試合。`on_play` は1が先攻、0が後攻。`won` は1が勝ち。`hand` は初手、`drawn` は通常のドローで見たメインデッキのカードID。`draft_id` と `build_index` で decks に対応します。
-- **sealed**: シールドのプールと、最初に使ったデッキ（試合の記録がある組み方のうち `build_index` が最小のもの）。`pool` は、6パックのカードから基本土地を除いたもの。`deck` は基本土地を含みます。`wins`・`losses` は、組み替えたあとも含めた、記録のある全試合の数です。最初のデッキが60枚を超える3プールは除きました。行は draft_id の順で、行の位置が[シールドの最高デッキ](docs/sealed.md)のプールの番号です。
-- **sealed_cards**: シールドでの、カードごとの枚数。`pool` はプールにあった枚数、`deck` はそのうち最初のデッキに入った枚数（どちらも基本土地は0）。`drawn` は全試合で初手か通常のドローで引いた枚数、`won` はそのうち勝った試合の枚数です。
-- **pick_rates**: パックにあったカードを、プレイヤーが取った割合。元CSVの全ピック（1,724,194回）から数えました。`seen` はパックにあった回数（同じカードが複数枚あっても1回）、`taken` は取った回数、`rate` は全体の割合、`p1`〜`p14` はラウンド内の手番ごとの割合です。パックにあった回数が30回未満の手番は空欄です。
+- **sealed**: シールドのプールと、最初に使ったデッキ（試合の記録がある組み方のうち `build_index` が最小のもの）。`pool` は、6パックのカードから基本土地を除いたもの。`deck` は基本土地を含みます。`wins`・`losses` は、組み替えたあとも含めた、記録のある全試合の数です。最初のデッキが60枚を超える3プールは除きました。行の並べ方は packs と同じで、行の位置が[シールドの最高デッキ](docs/sealed.md)のプールの番号です。
+- **sealed_decks**・**sealed_games**: シールドで使われたすべてのデッキと試合。中身は decks・games と同じで、`sealed` と `draft_id` で対応します。
+- **pick_rates**: パックにあったカードを、プレイヤーが取った割合。元CSVの全ピック（2,333,351回）から数えました。`seen` はパックにあった回数（同じカードが複数枚あっても1回）、`taken` は取った回数、`rate` は全体の割合、`p1`〜`p14` はラウンド内の手番ごとの割合です。パックにあった回数が30回未満の手番は空欄です。
 
 ### 元データの注意点
 
-- 勝率は games から計算してください。イベント戦績は途中経過のまま、または試合記録の一部が欠けているドラフトがあり、BO1 の37,637件中、両者が一致するのは18,648件です。
-- 試合記録のないドラフトが596件、最終手の記録がなく41手のドラフトが32件あります。
-- 40枚でないデッキが4,774件あります（最大60枚）。除外していません。
-- デッキ+サイドボードがピック履歴と一致しないデッキ（基本土地を除く）が47件あります。
-- 色の値が試合によって異なるデッキが3件あり、最も多い値を採用しました。
+- 勝率は games から計算してください。イベント戦績は途中経過のまま、または試合記録の一部が欠けているドラフトがあり、ドラフトの BO1 の50,769件中、両者が一致するのは24,532件です。
+- 試合記録のないドラフトが769件、最終手の記録がなく41手のドラフトが43件あります。
+- 40枚でないデッキが、ドラフトに6,394件、シールドに3,616件あります（最大61枚）。除外していません。
+- ドラフトで、デッキ+サイドボードがピック履歴と一致しないデッキ（基本土地を除く）が61件あります。
+- 色の値が試合によって異なるデッキが、ドラフトに7件、シールドに5件あり、最も多い値を採用しました。
 
 ## 調査の記録
 

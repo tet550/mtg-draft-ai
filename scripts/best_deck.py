@@ -206,13 +206,13 @@ class Mode:
         return all(set(key) & set(self.used) for key in TRAITS[card]["needs"])
 
     def usable(self, land):
-        """起動型能力のコストの色がすべてデッキの色で、色マナを出すならデッキの色を1色以上出す土地か。
+        """起動型能力のコストの色がすべて主な色で、色マナを出すならデッキの色を1色以上出す土地か。
 
-        評価関数は能力やマナに要る色を見ずに点数を足すので、デッキの色では使えない土地（デッキにない色で起動する
+        評価関数は能力やマナに要る色を見ずに点数を足すので、デッキの色では使いにくい土地（主な色にない色で起動する
         異常現象の土地など）を除く。
         """
         t = TRAITS[land]
-        return set(t["uses"]) <= set(self.used) and (not t["sources"] or bool(set(t["sources"]) & set(self.used)))
+        return set(t["uses"]) <= set(self.colors) and (not t["sources"] or bool(set(t["sources"]) & set(self.used)))
 
     def vectors(self, lands):
         """基本土地以外の土地の組に対する、カードごとの特徴。色源の数が同じ組は同じ値を共有する。"""

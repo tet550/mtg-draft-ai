@@ -14,10 +14,10 @@ const SPELLS: (usize, usize) = (23, 24);
 /// 主な色の数の下限。主な色が1色のデッキは、シールドの実際のデッキの0.2%しかなく、推定勝率が当てにならない。
 const MAIN: f64 = 2.0;
 // 焼きなましの設定
-const ROUNDS: usize = 20; // 初めからやり直す回数
-const STEPS: usize = 50_000; // 1回の焼きなましで、変えてみる回数
+const ROUNDS: usize = 40; // 何色でも使ってよい焼きなましの回数。ほかに、2色だけを使う焼きなましを、2色の組ごとに1回する
+const STEPS: usize = 25_000; // 1回の焼きなましで、変えてみる回数
 const HOT: f64 = 3.0; // 初めの温度（推定勝率のポイント）
-const COOL: f64 = 0.9999; // 1回変えてみるごとに温度に掛ける値。STEPS 回で0.02ポイントまで下がる
+const COOL: f64 = 0.9998; // 1回変えてみるごとに温度に掛ける値。STEPS 回で0.02ポイントまで下がる
 
 /// プールのカード1枚の、探索に使う値。
 struct Slot {
@@ -142,8 +142,8 @@ impl Search {
         }
     }
 
-    /// デッキの推定勝率と、条件から外れた枚数。
-    fn value(&self, deck: &Deck) -> (f64, f64) {
+    /// デッキの推定勝率と、条件から外れた枚数。allowed（色のビット）の外の色が要る呪文も、外れたものとして数える。
+    fn value(&self, deck: &Deck, allowed: u8) -> (f64, f64) {
         let m = &data().model;
         let slot = |&i: &u8| &self.slots[i as usize];
         let spells = || deck.order[..deck.spells].iter().map(slot);
@@ -163,7 +163,7 @@ impl Search {
                 .map(|(key, odds)| odds[sources[*key as usize]]);
             let castable: f64 = odds.product();
             stuck += 1.0 - castable;
-            off += (CASTABLE - castable).max(0.0);
+            off += (CASTABLE - castable).max(0.0) + (s.colors & !allowed != 0) as u8 as f64;
             points += s.points;
             mana += s.mana;
             turn += s.turn;
@@ -171,16 +171,16 @@ impl Search {
             themes += s.themes;
             colors |= s.colors;
         }
+        let main = (0..5).filter(|&k| field(counts, 3 + k) >= 4.0);
+        let bits = main.clone().fold(0, |bits, k| bits | 1 << k);
         for s in lands() {
-            // 起動型能力の色がデッキの色にない土地と、色マナを出すのにデッキの色を出さない土地は使わない（search と同じ）。
-            let usable = s.uses & !colors == 0 && (s.sources == 0 || s.sources & colors != 0);
+            // 起動型能力の色が主な色にない土地と、色マナを出すのにデッキの色を出さない土地は使わない（search と同じ）。
+            let usable = s.uses & !(bits as u8) == 0 && (s.sources == 0 || s.sources & colors != 0);
             off += !usable as u8 as f64;
             points += s.points;
             themes += s.themes;
             names |= s.name;
         }
-        let main = (0..5).filter(|&k| field(counts, 3 + k) >= 4.0);
-        let bits = main.clone().fold(0, |bits, k| bits | 1 << k);
         let own = self.own[bits];
         points += spells().chain(lands()).map(|s| s.own[own]).sum::<f64>();
         let own = &m.colors[own];
@@ -302,13 +302,16 @@ pub fn solve(cards: &[Card]) -> Result<(Vec<Card>, f64), String> {
     };
     let mut rng = PyRandom::new(0);
     let mut best = (f64::NEG_INFINITY, None);
-    for _ in 0..ROUNDS {
+    // 3色以上の色が要るデッキには共通の差（Model::third）があるので、ちょうど2色のデッキは、何色でも使ってよい
+    // 焼きなましでは見落としやすい。
+    let pairs = (0..5).flat_map(|a| (a + 1..5).map(move |b| 1 << a | 1 << b));
+    for allowed in std::iter::repeat_n(0b11111, ROUNDS).chain(pairs) {
         let (mut deck, mut now, mut heat) = (start, f64::NEG_INFINITY, HOT);
         for _ in 0..STEPS {
             heat *= COOL;
             let mut next = deck;
             search.change(&mut next, &mut rng);
-            let (win, off) = search.value(&next);
+            let (win, off) = search.value(&next, allowed);
             let key = win - PENALTY * off;
             if key >= now || rng.random() < ((key - now) / heat).exp() {
                 (deck, now) = (next, key);

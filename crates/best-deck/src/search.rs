@@ -214,6 +214,7 @@ impl Mode {
         let used: Vec<char> = colors.chars().chain(touch.chars()).collect();
         let bits = std::array::from_fn(|k| used.get(k).map_or(0, |&c| color_bit(c)));
         let mask = bits[0] | bits[1] | bits[2];
+        let main = colors.chars().fold(0, |bits, c| bits | color_bit(c));
         let slope =
             py_sum(colors.chars().map(|c| m.heavy[COLORS.find(c).unwrap()])) / colors.len() as f64;
         // 平均マナ総量によらない部分の合計と、平均マナ総量が1増えるごとの値。
@@ -237,10 +238,10 @@ impl Mode {
             .copied()
             .filter(|&c| !traits[c as usize].land && castable(c))
             .collect();
-        // 起動型能力のコストの色がすべてデッキの色で、色マナを出すならデッキの色を1色以上出す土地（best_deck.py の usable）。
+        // 起動型能力のコストの色がすべて主な色で、色マナを出すならデッキの色を1色以上出す土地（best_deck.py の usable）。
         let usable = |c: Card| {
             let t = &traits[c as usize];
-            t.uses & !mask == 0 && (t.sources == 0 || t.sources & mask != 0)
+            t.uses & !main == 0 && (t.sources == 0 || t.sources & mask != 0)
         };
         let nonbasic: Vec<Card> = seen
             .iter()
