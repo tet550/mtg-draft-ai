@@ -1,0 +1,344 @@
+# カードの効果の定義。1行に1枚で、列はタブ区切り: 番号、カード名、定義、省いたところ
+# 書き方は docs/cards.md。番号は mtg-draft-ai の data/trk/cards.json の id と同じ
+# 「省いたところ」は、空なら文章どおり。近: 近い効果で代えた。欠: 入れていない能力がある
+0	70,000 Light-Years from Home	cast: exile @opp.creature/spacecraft, search 1 basic to=hand @opp	
+1	A Good Day to Die	cast: pump +2/+0 @my.creature, this_turn(that.dies: draw 1)	
+2	Academy Instructor	buff +1/+0 x=count(my.officer.token) @self; casts.noncreature: token 1/1 officer	
+3	Adversary by Algorithm	cast: token 3/3 illusion artifact; beam 3G	
+4	All Good Things . . .	chapter: draw 2, exile 1 @my.hand.card | draw 2, exile 1 @my.hand.card | draw 2, exile 1 @my.hand.card | gain 5	近: 第4章は「追放したカードに共通の種類があれば10点回復」の代わりに、いつも5点回復
+5	Amok Time	chapter: fight 1 @opp.creature | gain 3 | return 1 to=hand @my.graveyard.creature	
+6	Andoria	mana UR; enters.tapped; enters: gain 1	
+7	Andromedan Automatons	enters: search all same_name to=hand	
+8	Antagonist Incorporator	artifact.hits: may(1: token 1/1 borg artifact)	
+9	Anthropological Mission	casts.noncreature: mark 1, draw 1, if(not mark>=3: discard 1)	
+10	Arcum Dagsson		欠: 起動型能力（アーティファクト・クリーチャーを生け贄にさせ、代わりのアーティファクトを出す）
+11	Armus, Skin of Evil	has menace; end: discard 2 @opp; discard{2B}: pump -4/-4 @opp.creature	
+12	Artificial Anomaly	mana C; act{3B, tap, sac=self}: lose 2 @opp, gain 2, token planet	
+13	Assault Drone	buff +1/+0 @my.creature.artifact	
+14	Assembly Specialist	enters: token 1/1 borg artifact	
+15	Astute Terraformer	act{6, less=names, once}: pump +2/+2 @self	
+16	Automated Warfare System	has flying; attacks: may(sac=my.other.artifact/creature: draw 1)	
+17	Bajor	mana RW; enters.tapped; enters: gain 1	
+18	Bat'leth	enters: pump -2/-2 @opp.creature; equip{2}: +2/+0	
+19	Battle-Scarred Survivalist	has menace; creature.dies{once}: counter 1 @self	
+20	Beckett Mariner, Impetuous Ensign	has first_strike; taps: mark 1, if(mark>=3: mark clear, damage 2 @opp)	
+21	Blastoneuron	has flying; enters: copy haste until=end @my.graveyard.creature.mv<=3; leaves.graveyard: lose 1 @opp, gain 1	
+22	Blood Crypt	mana BR; enters.tapped{unless life=2}	
+23	Boarding Action	cast: token 2/1 klingon warrior haste; beam 2R	
+24	Borg Cube	cheaper 1 x=count(my.creature.artifact); enters/attacks: if(held: assimilate @held else exile held @opp.creature); station 12: grant flying @my.creature.artifact	
+25	Brad Boimler, Eager Ensign	has lifelink; taps: extra_counter	
+26	Branching Timeline	cast: dig 1 permanent x=names take=all to=battlefield.tapped rest=bottom	
+27	Brazen Bluff	cast: negate @opp.spell.noncreature	近: 相手が打ち消しを断り、こちらが手札の呪文を無料で唱える場合は扱わない
+28	Breeding Pool	mana GU; enters.tapped{unless life=2}	
+29	Bristly Bill, Spine Sower	landfall: counter 1 @my.creature; act{3GG}: counter double @each.my.creature	
+30	Bruvac the Grandiloquent		近: 相手に切削させるカードがこのセットにないので、能力は書かない
+31	Cantankerous Captain	combat: pump +1/+0 @my.creature, if(power>=8: keyword menace @that)	
+32	Captain Benjamin Sisko	end: token 1/1 officer x=dilemmas	欠: 5色8マナの起動型能力（山札の上5枚から無料で唱える）
+33	Captain James T. Kirk	enters/attacks: if(count(my.hand.card)>=1: choose(discard 1, draw 1 | token 1/1 officer | pump +1/+0 @each.my.creature) else choose(draw 1, token 1/1 officer, pump +1/+0 @each.my.creature))	
+34	Captain Jean-Luc Picard	buff +1/+1 @my.other.creature; casts.creature/spacecraft: token 1/1 officer; act{tap=7.creature.officer}: search 1 spacecraft to=battlefield charge=7	
+35	Captain Jonathan Archer	enters: token 1/1 dog legendary; act{G, tap, sorcery}: pump +1/+1 x=types @my.creature	
+36	Captain Kathryn Janeway	extra_land; enters/creature.enters: explore @it	
+37	Captain Michael Burnham	has trample; landfall: damage 1 @opp, if(second_time: counter 1 @self)	
+38	Captain Pike, Fullness of Time	buff +1/+1 x=names @self; play land from=library.top	
+39	Captain Sisay	act{tap}: search 1 legendary to=hand	
+40	Captain's Tutelage	has flash; aura +2/+0 @my.creature; enters: keyword first_strike @enchanted	
+41	Cardassia Prime	mana WB; enters.tapped; enters: gain 1	
+42	Cetacean Ops	ward 1; casts.noncreature: counter 1 @self	
+43	Cha'DIch Investigator	enters: token 2/1 klingon warrior haste	
+44	Class-F Shuttlecraft	mana WUBRG; station 6: has flying vigilance	
+45	Cleveland Booker, Empath	landfall: token 2/2 worm cant_block; act{8}: pump +2/+0 @each.my.creature	
+46	Cloak and Phaser	cheaper 1 x=names; cast: token 2/2 romulan x=2, draw 2, discard 1	
+47	Cloistered Telepath	has flash; enters: draw 1, discard 1	
+48	Cold-Blooded Crew	enters: counter 2 @my.creature; unblockable_by creature.power<=2; landcycling 2	
+49	Collation Trimatrix	act{tap=3.creature.artifact}: draw 1, lose 1	
+50	Collective Drone	buff +1/+0 x=count(my.creature.artifact) @self	
+51	Combadge		欠: すべて（唱えたときのコピーと、通信バッジを2体に付けたときのブロックされない効果）
+52	Command Decision	cast: choose(destroy @opp.creature.power>=4 | draw 1)	
+53	Command Subadjunct	grant vigilance @my.creature.artifact	
+54	Commander Raffi Musiker	enters: choose(exile 1 @any.graveyard.card, gain 2 | token clue, lose 2)	
+55	Common Goal	cast: fight 2 oneway @opp.creature	
+56	Conquest Mission	artifact.enters: mark 1, token 1/1 borg artifact, if(mark>=6: token 1/1 borg artifact)	
+57	Consider the Prime Directive	cast: choose(negate @opp.spell unless=3 | stun 1 @opp.creature, draw 1)	
+58	Constable Odo	enters: choose(stun 2 @opp.creature | token clue x=2)	
+59	Crystalline Entity	has flying; enters{cast}: destroy @each.creature.nonartifact	
+60	Culber and Stamets, Star-Crossed	enters: choose(counter 1 @my.creature | add WUBRG x=2)	近: 2個のマナは、別々の色にも使える
+61	Cybernetic Specialist	enters: surveil 1; act{1, tap}: return 1 to=library.bottom @my.graveyard.card	
+62	D'Ghor Bloodletter	enters: choose(pump -1/-1 @each.other.creature | sacrifice @my.creature, sacrifice @opp.creature)	
+63	D'Vana Tendi, Optimistic Ensign	act{tap}: untap @my.other.permanent; act{3}: surveil 1	
+64	D-7 Battle Cruiser	station 3: combat: token 2/1 klingon warrior haste until=end; station 8: has flying	
+65	DOT-7 Repair Squad	has flying; act{1W, sorcery, once}: untap @my.creature	
+66	Dahar Master	enters: may(sac=my.other.permanent.nonland: damage 2 @any)	
+67	Dal R'El, Augment Orphan	landfall: add RG; act{3, sac=my.land}: draw 1	
+68	Daniels, Temporal Agent	enters: return 1 to=hand @my.graveyard.creature; graveyard{2, bottom}: gain 2	
+69	Data, New Life	draws: counter 1 @self	
+70	Dathon and Picard at El-Adrel	cast: choose(pump +3/+3 @my.creature, keyword trample @that | sacrifice @opp.artifact.nontoken/enchantment.nontoken)	
+71	Dathon, His Heart Open	casts.enchantment: draw 1; casts.saga: damage 2 @opp	欠: エンチャントに置かれたカウンターを1個増やす起動型能力
+72	David and Carol Marcus, Creators	enters: token planet	
+73	De-evolve	aura -4/-0 cant_block @opp.creature; each.upkeep{count(my.graveyard.card)>=7}: exile @enchanted	
+74	Deanna Troi, Psychic Counsel	enters.with counter 1 @my.other.creature	
+75	Death Is Irrelevant	grant indestructible @my.creature.artifact; end: assimilate @any.graveyard.creature	
+76	Decree of Pain	cast: draw 1 x=count(each.creature), destroy @each.creature; discard{3BB}: draw 1, pump -2/-2 @each.creature	近: 破壊されなかったクリーチャーの分も引く
+77	Deep Space 9	enters/upkeep: dig 4 permanent take=all to=battlefield rest=exile; station 9: buff +3/+3 @my.creature	
+78	Deep Space Scan	cast: draw 1 x=names, no_hand_limit	
+79	Dominion Assault Force	has vigilance; enters: choose(exile 1 @any.graveyard.card | surveil 1)	
+80	Dominion Infiltration	cast: copy haste until=end @x.opp.creature	近: トークンは、終了時に追放する代わりに生け贄に捧げる。すべてのクリーチャー・タイプを持つことは扱わない
+81	Dominion Saboteur	enters: become copy counters @any.artifact/creature	
+82	Dominion Supervisor	enters: counter 1 @my.creature; grant trample @my.creature.countered	
+83	Dr. Beverly Crusher	twice gains; gains: counter 1 @self	
+84	Dr. Joseph M'Benga	grant hexproof @my.other.creature.countered; double counter @my.creature	
+85	Dr. Leonard "Bones" McCoy	has flash; enters: choose(return 1 to=hand @my.graveyard.permanent.nondoctor | target @my.other.creature, this_turn(that.dies: return 1 to=battlefield counter=1 at=end @that))	
+86	Dr. McCoy, Surly Surgeon	enters: counter 1 @my.other.creature; survive @my.other.creature.countered	
+87	Drivnod, Carnage Dominus	twice dies	欠: 墓地のクリーチャー3枚を追放して、破壊されなくなる起動型能力
+88	Earth, Sector 001	mana GU; enters.tapped; enters: gain 1	
+89	Eject the Warp Core	cast: may(sac=my.artifact/creature: pump -6/-6 @opp.creature else pump -2/-2 @opp.creature)	
+90	Elim Garak, Simple Tailor	has menace; dilemma: lose 2 @opp, gain 2	
+91	Emergency Holographic Crew	enters: choose(return 1 to=hand @my.graveyard.spacecraft | surveil 2)	
+92	Emergency Medical Hologram	enters: counter 1 @my.creature, gain 1	
+93	Empress Galina	act{UU, tap}: control @opp.permanent.legendary	
+94	Encounter the Unknown	cast: choose(impulse 2 until=next | damage 2 @each.creature, damage 2 @both)	
+95	Energize	cast: bounce @opp.creature; beam 3U	
+96	Engineered Explosives		欠: すべて（払った色の数だけカウンターが乗り、同じマナ総量のパーマネントをまとめて破壊する）
+97	Ensign Pavel Chekov	enters: dig 1 land x=names from=opp.library to=playable rest=exile	
+98	Enterprise NX-01	enters: stun 1 @opp.creature; station 6: has flying vigilance	
+99	Erica Ortegas, Plucky Pilot	has haste; taps: may(0: return 1 to=battlefield @my.hand.land, bounce at=end @my.land)	
+100	Ertai Resurrected	has flash; enters: choose(- | destroy @opp.creature, draw 1 @opp)	欠: 呪文や能力を打ち消す選択
+101	Excalbian Gamemaster	enters: token 1/1 officer x=names; my.creature.dies: counter 1 @my.creature	
+102	Exploratory Mission	landfall: mark 1, impulse 1 nonland until=end, if(mark>=5: add R x=2)	
+103	Federation Field Medic	has vigilance; enters: choose(counter 1 @my.creature, keyword vigilance @that | if(count(my.permanent.countered)>=1: draw 1))	
+104	Federation Outpost	mana W; enters.tapped{not lands>=2}; enters{untapped}: choose(gain 2 | surveil 1)	
+105	Federation Probe	has flying; enters: choose(pump +1/+1 @my.creature | surveil 1)	
+106	Federation Resupply	cast: search 1 aura/equipment/spacecraft to=hand; beam 3W	
+107	Ferenginar	mana BG; enters.tapped; enters: gain 1	
+108	Final Frontier	cast: search 1 basic/planet to=battlefield.tapped; beam 1G	
+109	First Contact	cast: dig 4 permanent to=hand rest=graveyard	近: ゲームで最初に唱えた呪文のときの2点回復を省く
+110	Flare of Fortitude	cast: keyword hexproof indestructible @each.my.permanent, prevent	欠: 白のクリーチャーを生け贄に捧げて、マナを払わずに唱える方法
+111	Forest	mana G	
+112	Free Borg Revolutionaries	enters: pump +1/+1 @each.my.creature; landcycling 2	
+113	Fugitive Listener	enters: discard 1 @opp	
+114	Gabriel Lorca, Mirror Menace	has menace; graveyard.dilemma: may(B: return 1 to=hand @self)	
+115	Gaseous Anomaly	mana C; act{5U, tap, sac=self}: draw 2, token planet	
+116	General Chang, Cold Warrior	act{1, sac=my.creature}: counter 1 @each.my.creature.klingon	
+117	Genesis Device	enters: search 1 basic/planet to=battlefield.tapped	欠: 土地を好きな数だけ生け贄に捧げて、同じ枚数を探す起動型能力
+118	Genesis Effect	cast: damage 6 @opp.creature, destroy @my.land, token planet	
+119	Georgiou, Terran Emperor	cant_lose{life<=0}; end: lose 3, draw 1, if(life<=0: token 1/1 officer x=10)	
+120	Ghost of Illyria	has flying; enters: flicker @my.other.permanent.nonland	
+121	Godless Shrine	mana WB; enters.tapped{unless life=2}	
+122	Gowron, Eager for Battle	creature.dies: counter 1 @self; act{sac=my.other.creature.klingon}: keyword trample @self, draw 1, lose 1; act{sac=my.other.creature}: keyword trample @self	
+123	Grand Nagus Zek	buff +1/+1 x=count(my.treasure) @self; creature.dies{once}: token treasure	
+124	Gray and Adira, Forever Joined	combat{cast.noncreature}: copy haste until=end @my.creature	
+125	Guidance Failure	cheaper{target.attacking} 1; cast: tuck @opp.creature/spacecraft	
+126	Gul Dukat, Colonial Prefect	has menace; each.end: gain 1 x=opp.lost, lose 1 x=opp.lost @opp	
+127	Gwyndala, the Progeny	enters: counter 1 @self	欠: 装備品トークン（+1/+1、装備{2}）は +1/+1 カウンターで代用。装備品をコピーする能力は省く
+128	H.M.S. Bounty, Unlikely Timeship	enters: search 1 whale to=hand; hits: draw 1, if(count(my.permanent.whale)>=1: extra_turn); station 8: has flying	
+129	Hallowed Fountain	mana WU; enters.tapped{unless life=2}	
+130	He's Dead, Jim	cast: destroy @opp.creature, surveil 1	
+131	Hemmer, Fixing What Is Broken	grant{my.turn} hexproof @my.spacecraft; taps: draw 1, discard 1	
+132	Highly Illogical	cast: may(1U: negate @opp.spell else negate @opp.spell.mv<=2)	
+133	Hit It!	grant haste @my.creature; enters: dig 5 land to=battlefield.tapped rest=graveyard	
+134	Hive Mind Coprocessor	artifact.hits: may(life=1: draw 1)	
+135	Holo-Engineer	tokens_become 3/3 illusion artifact; enters: token 3/3 illusion artifact	
+136	Hologram Janeway	you.attack{power>=8}: counter 1 @my.creature	
+137	Hologram Stalker	enters: return 1 to=hand @my.graveyard.permanent; leaves.graveyard{once}: token 3/3 illusion artifact	
+138	Horta	has trample; landcycling 2	
+139	Hoshi Sato, Exolinguist	enters: dig 1 card x=types to=hand rest=bottom	
+140	Hull Breach	cast: choose(destroy @opp.artifact | destroy @opp.enchantment | destroy @opp.artifact, destroy @opp.enchantment)	
+141	Humpback Whales	has vigilance; ward 2; landcycling 2	
+142	I'm a Doctor, Not a . . .	cast: counter 1 @my.creature, untap @that, pump +1/+1 @that	
+143	Impossible Choice	cast: choose(destroy @opp.creature, token 1/1 officer x=2 @opp | draw 2, lose 2 @both)	
+144	In the Pale Moonlight	chapter: sacrifice @opp.creature.nontoken | token clue | may(sac=my.artifact/creature: token 2/2 romulan x=2)	
+145	Infinite Diversity		欠: すべて（墓地のインスタントかソーサリーを、クリーチャー・タイプの数だけコピーして無料で唱える）
+146	Interstellar Effigy	enters: bounce @opp.creature	
+147	Island	mana U	
+148	Isolinear Processor	mana{artifact} C; act{2, tap}: draw 1, discard 1	
+149	Isshin, Two Heavens as One	twice attacks	
+150	Jadzia Dax, Living Legacy	main: counter 1 @self, add G x=self.counters; discard{2G}: counter 2 @my.creature	
+151	Jake Sisko, War Correspondent	landfall: gain 1, if(second_time: token clue)	
+152	Jett Reno, Problem Solver	taps: if(self.power>=4: draw 1 else surveil 1); dilemma: counter 1 @self	
+153	Jhoira, Weatherlight Captain	casts.historic: draw 1	
+154	Kai Winn, Faithless Leader		欠: すべて（名前を1つ選び、相手がその名前の呪文を唱えるたびに3点失わせる）
+155	Kenrith, the Returned King	act{R}: keyword trample haste @each.creature; act{1G}: counter 1 @my.creature; act{2W}: gain 5; act{3U}: draw 1; act{4B}: return 1 to=battlefield @my.graveyard.creature	
+156	Khaaaaaaaaaaaannn!	cast: damage 2 x=x @opp.creature	近: 死亡する代わりに追放する効果を省く
+157	Khan, Despot by Design	has trample; enters: damage 1 @opp, damage 1 @each.opp.creature	
+158	Khan, Vengeful Heart	enters: may(sac=my.other.artifact/creature: draw 2)	近: 追放されているこのカードを唱える能力を省く
+159	Kira Nerys, Firebrand	has trample; creature.enters: pump +1/+1 @it	欠: 攻撃中に出たクリーチャーが、タップ状態で攻撃に加わる効果
+160	Kirk, Commanding Officer	you.attack{power>=8}: impulse 1 until=end; act{2, sac=self}: destroy @opp.artifact/enchantment	
+161	Kobayashi Maru Scenario	enters: draw 2, token 1/1 officer x=2	近: 毎アップキープに1つずつ選ぶ代わりに、出たときに2つをまとめて行う
+162	L'Rell, Fierce Visionary	combat: token 2/1 klingon warrior haste until=end; act{2, sac=my.other.artifact/creature}: surveil 1	
+163	La'An Noonien-Singh, Security	you.attack{power>=8}: keyword cant_block @opp.creature	
+164	Lieutenant Commander Data	casts.noncreature/opp.casts.noncreature: counter 1 @self; act{1, remove=3}: draw 1	近: 取り除くカウンターは、このクリーチャーのものだけを使う
+165	Live Long and Prosper	has uncounterable; cast: gain 1 x=my.life, draw 1 x=count(my.hand.card), no_hand_limit	
+166	Locutus, the One Who Speaks	buff +1/+1 @my.creature.artifact; discard{WB}: damage 2 @opp.creature, gain 2	
+167	Loot, Exuberant Explorer	extra_land; act{4GG, tap}: dig 6 creature.mv<=lands to=battlefield rest=bottom	
+168	Lore, Positronic Provocateur	enters: choose(pump +1/+0 @my.creature, keyword unblockable @that | surveil 2)	
+169	Lt. Cmdr. Geordi La Forge	double charge @my.artifact	
+170	Lwaxana Troi, Charming Guest		欠: すべて（選んだクリーチャーの誘発型能力を、もう1回誘発させる）
+171	MACO Strike Team	my.creature.targeted: token 1/1 officer tapped	
+172	Make It So	cast: choose(untap @my.permanent, draw 2 | token 1/1 officer, draw 2)	
+173	Malfunctioning Holodeck	ward 2; enters: exile until=leaves @opp.permanent.nonland	
+174	Marooned	aura frozen @opp.artifact/creature; enters: may(3: tap @enchanted)	
+175	Melkotian Adjudicator	has flying vigilance; dilemma: counter 1 @self	
+176	Mikaeus, the Lunarch	enters.with counter 1 x=x @self; act{tap}: counter 1 @self; act{tap, remove=1}: counter 1 @each.my.other.creature	
+177	Miles O'Brien, Transporter Ops	enters: bounce @my.other.artifact/creature; each.end{returned}: draw 1	
+178	Minamo, School at Water's Edge	mana U; act{U, tap}: untap @my.permanent.legendary	
+179	Mirror Universe Intrusion	cast: may(4UB: copy menace @each.opp.creature else copy menace @opp.creature)	
+180	Mogis, God of Slaughter	has indestructible not_creature; opp.upkeep: oppchoose(damage 2 @opp | sacrifice @opp.creature)	近: 信心は数えず、いつもクリーチャーではないものとする
+181	Moopsy	has deathtouch; act{2}: keyword reach @self	
+182	Mountain	mana R	
+183	Mr. Spock, Science Officer	double draw	
+184	Mugato	has reach vigilance deathtouch	
+185	Munitions Enthusiast	has trample; dies: damage 1 @any	
+186	Neelix, Moral Support	enters: token food; gains: counter 1 @self	
+187	Ni'Var Science Academy	mana U; enters.tapped{not lands>=2}; enters{untapped}: choose(keyword flying @my.creature | surveil 1)	
+188	Nog, Ambitious Cadet	has menace; act{1}: if(not mark>=1: become 3/4 @self, mark 1); act{3}: if(mark>=1: mark 1); taps{mark>=1}: surveil 2; extra_land{mark>=2}; play{mark>=2} land from=graveyard	
+189	Nyota Uhura, Communications	opp.casts{mv==2}: draw 1	近: 出すときに選ぶ数は、いつも2とする
+190	Oberth-Class Starship	enters: search 1 basic.plains to=hand; station 6: has flying	
+191	Obsidian Order Operative	dilemma: lose 1 @opp, gain 1	
+192	Open Communications	cast: draw 1; beam 2U	
+193	Organic Avulsion Unit	act{2}: keyword menace @each.my.creature.artifact	
+194	Orion	mana RG; enters.tapped; enters: gain 1	
+195	Overflow Submatrix	play creature.artifact from=graveyard once finality	
+196	Overgrown Tomb	mana BG; enters.tapped{unless life=2}	
+197	Pah-Wraith	has first_strike haste; attacks: pump +1/+0 x=names @each.my.creature	
+198	Pattern Buffer Preservation	cast: dig 2 card to=hand rest=graveyard; beam 1B	
+199	Peace in Our Time		欠: すべて（各プレイヤーは、引く代わりにそのターン攻撃しないことを選べる。12回で勝利）
+200	Perils of the Past	cast: choose(pump +3/+2 @my.creature | destroy @opp.artifact)	
+201	Pet Sehlat	has cant_attack_alone	
+202	Phlox, Unorthodox Doctor	has trample; countered.hits: draw 1	
+203	Photosynthetic Physician	has reach; graveyard{G, sorcery}: token 1/1 officer	
+204	Phyrexian Tower	mana C; act{tap, sac=my.creature}: add B x=2	
+205	Picard, Leading by Example	act{1, tap, sorcery}: pump +1/+1 x=self.power @my.other.creature	
+206	Plains	mana W	
+207	Planetary Bombardment	cast: if(died: damage 4 @opp.creature else damage 2 @opp.creature)	
+208	Planetary Patrol	landfall: pump +1/+1 @self	
+209	Plasma Cascade	cast: damage 3 @any, may(discard=1: draw 1)	
+210	Primary Unimatrix Adjunct	grant double_strike @my.creature.artifact	
+211	Prosper, Tome-Bound	has deathtouch; end: impulse 1 until=next; plays.exiled: token treasure	
+212	Pure Energy	cast: counter 2 @my.creature; beam 2W	近: 2個とも同じクリーチャーに置く
+213	Q Continuum	mana G; enters.tapped{not lands>=2}; enters{untapped}: choose(pump +1/+1 @my.creature, keyword vigilance @that | surveil 1)	
+214	Q, Stacking the Deck	enters: draw 1	近: 同じ呪文を、手札を1枚追放するたびに唱えられる効果の代わりに、カードを1枚引く
+215	Qo'noS	mana BR; enters.tapped; enters: gain 1	
+216	Quark's Bar	mana R; enters.tapped{not lands>=2}; enters{untapped}: choose(damage 1 @opp | surveil 1)	
+217	Quark, Humble Proprietor	cant_sac treasure; each.upkeep: token treasure	
+218	Ravenous Cosmozoan	has flying haste; cheaper 1 x=count(my.graveyard.noncreature.nonland)	
+219	Reckless Impulse	cast: impulse 2 until=next	
+220	Red Alert!	cheaper{under_attack} 2; cast: pump +2/+0 @each.my.creature	
+221	Relentless Drednok	has lifelink; graveyard{2B}: draw 1, lose 1	
+222	Replicator	enters: token food; act{2, tap}: copy tapped @my.token	
+223	Resistance Is Futile	cast: choose(destroy @opp.creature.nonartifact | return 1 to=battlefield @my.graveyard.creature.artifact.mv<=3)	
+224	Riku of Many Paths	casts.modal: choose(impulse 1 until=next | counter 1 @self, keyword trample @self | token 1/1 bird flying)	
+225	Risa	mana GW; enters.tapped; enters: gain 1	
+226	Rishkar, Peema Renegade	enters: counter 1 @2.my.creature; grant mana G @my.creature.countered	
+227	Rogue Artificial Intelligence	enters: choose(gain 3 | surveil 2); landcycling 2	
+228	Rok-Tahk, Budding Scientist	grant mana GG @my.creature; enters: token 0/1 ooze slug legendary indestructible	
+229	Romulan Bird-of-Prey	has hexproof{not creature}; casts.noncreature{not creature}: charge 2 @self; station 8: has flying	
+230	Romulus	mana UB; enters.tapped; enters: gain 1	
+231	Rules of Acquisition	cast: choose(control @opp.permanent.nonland, draw 3 @opp | give @my.permanent.nonland, draw 3)	
+232	Rutherford, Upgraded Ensign	enters: dig 6 artifact to=hand rest=bottom; casts.spacecraft: counter 1 @my.creature	
+233	Saavik, Stoic Student	has flash; enters: damage 1 x=types @opp.creature.fighting	
+234	Sacred Foundry	mana RW; enters.tapped{unless life=2}	
+235	Salt Vampire	has lifelink; enters: take @opp.hand.nonland, draw 1 @opp	
+236	Sarcophagus, Ship of the Dead	buff +1/+0 @my.other.creature; creature.dies{not creature}: charge 1 @self; station 10: has flying	
+237	Sarek, Federation Ambassador	combat: draw 1 x=types/5, if(types>=15: counter 2 @each.my.creature)	
+238	Saru, Unthreatened	has flash; enters: keyword hexproof @my.other.creature	
+239	Saurian Explorer	landfall: pump +2/+2 @self; act{6, sorcery}: token planet	
+240	Savvy Profiteer	mana R; act{3, tap}: token treasure	
+241	Scotty, Miracle Worker	beam_all	
+242	Sela, Tal Shiar Paradox	attacks: exile 1 @any.graveyard.card; leaves.graveyard: token 2/2 romulan tapped	
+243	Sen Triplets		欠: すべて（自分のターンのあいだ、相手の手札のカードを使える）
+244	Set Phasers to . . .	cast: choose(stun 1 @opp.creature | damage 3 @opp.creature.attacking)	
+245	Seven of Nine	dilemma: draw 1	
+246	Seven of Nine, Unassimilated	main: draw 1, if(not names>=5: discard 1); act{6U, names>=7}: become 7/9 @self	
+247	Sheoldred, the Apocalypse	has deathtouch; draws: gain 2; opp.draws: lose 2 @opp	
+248	Shields Up!	cast: keyword hexproof indestructible @my.artifact/creature, counter 1 @that	
+249	Shizo, Death's Storehouse	mana B	欠: 伝説のクリーチャーに畏怖（アーティファクトか黒のクリーチャーにしかブロックされない）を与える能力
+250	Shuttle Ace	has flying{my.turn}; taps: gain 2	
+251	Sickbay	creature.enters: gain 1; combat: counter 1 x=gained+1 @my.creature	
+252	Silicate Surveyor	has reach; enters: impulse 1 until=next	
+253	Sisay, Weatherlight Captain		欠: すべて（伝説のパーマネントの色の数だけの +1/+1 と、5色の起動型能力）
+254	Spatial Anomaly	mana C; act{4R, tap, sac=self}: damage 2 @opp.creature, token planet	
+255	Species 8472	enters: gain 1 x=names; unblockable_by creature.artifact	近: 相手のアーティファクトの能力の対象にならない効果を省く
+256	Spock, Always Your Friend	enters: dig 4 noncreature.nonland to=hand rest=bottom	
+257	Stable Wormhole	you.attack: token planet	
+258	Starfleet Academy	mana C	欠: {5},{T} で、クリーチャー・タイプの数だけマナを出す能力
+259	Starfleet Security	has haste; dies{my.turn}: token clue	
+260	Starfleet Spanner Jockey	has defender{not cast.noncreature}	
+261	Steam Vents	mana UR; enters.tapped{unless life=2}	
+262	Stella Lee, Wild Card	casts.second: impulse 1 until=next	欠: 呪文をコピーする起動型能力
+263	Stomping Ground	mana RG; enters.tapped{unless life=2}	
+264	Storied Veteran	has cant_block; play self from=graveyard finality	
+265	Stray from History	cast: choose(return 2 to=hand @my.graveyard.creature/spacecraft | take @opp.hand.nonland)	
+266	Subcommander T'Pol	has flash; enters: choose(- | stun 1 @opp.artifact/creature)	近: 能力を打ち消す選択は使えない（スタックがないため）
+267	Subspace Anomaly	mana C; act{4W, tap, sac=self}: token 1/1 officer x=2, token planet	
+268	Sulu, Space Swashbuckler	has first_strike; taps{entered.equipment/spacecraft}: draw 1	
+269	Support Mission	creature.enters: mark 1, if(mark>=5: counter 2 @it else counter 1 @it)	
+270	Suurok-Class Science Vessel	enters: draw 1; station 5: has flying	
+271	Suus Mahna Practitioner	act{4U, tap, less=names}: tap @opp.creature	
+272	Swamp	mana B	
+273	Sylvia Tilly, Joy of Discovery	enters: surveil 2; combat: may(1, exile=my.graveyard.card: counter 1 @my.creature)	
+274	Syndicate Liquidators	has trample; landfall: counter 2 @my.creature	
+275	Tactical Officer	you.attack{power>=8}: counter 1 @self, untap @self	
+276	Tal Shiar Analyst	act{tap}: damage 1 @opp; casts.noncreature: damage 1 @opp	近: 呪文を唱えるたびにアンタップする代わりに、1点のダメージを与える
+277	Tal Shiar Operative	attacks: choose(keyword deathtouch @my.creature | surveil 1)	
+278	Talon Gates of Madara	mana C	欠: 出たときにクリーチャーを一時的に消す効果、好きな色のマナを出す能力、手札から直接出す能力
+279	Targ Wrangler	has menace; end{self.attacked}: sacrifice @my.permanent.nonland	
+280	Tasha Yar, Out of Time	has haste; dies: impulse 1 until=next; graveyard{2R, sorcery}: copy until=end @self	
+281	Tatyova, Benthic Druid	landfall: gain 1, draw 1	
+282	Tea, Earl Grey, Hot	enters: draw 1; act{2, tap, sac=self}: choose(damage 2 @opp | gain 3)	
+283	Tell Me What You See	enters: oppchoose(draw 1 | lose 4 @opp, surveil 1); dilemma: may(0: bounce @self)	
+284	Temple Garden	mana GW; enters.tapped{unless life=2}	
+285	Temporal Anomaly	mana C; act{3G, tap, sac=self}: dig 4 permanent to=hand rest=graveyard, token planet	
+286	Temporal Conqueror	enters: mill 3, return 1 to=hand @my.graveyard.land else(token treasure)	
+287	Tenacious Drone	dies: token 1/1 borg artifact	
+288	Test of Conviction	cast: choose(counter 1 @each.my.creature | draw 1 @opp, draw 2)	
+289	Test of Courage	cast: choose(exile 1 @any.graveyard.card, gain 2 | destroy @opp.artifact.mv<=3/enchantment.mv<=3)	
+290	Test of Identity	cast: choose(pump +1/+1 @my.creature.klingon, keyword double_strike @that | may(discard=1: draw 2))	
+291	Test of Loyalty	cast: choose(exile 1 @any.graveyard.card, draw 1 | return 1 to=hand @my.graveyard.creature)	
+292	Test of Priorities	cast: choose(surveil 2, draw 1 | flicker @my.creature)	
+293	Thada Adel, Acquisitor		欠: すべて（島渡りと、戦闘ダメージを与えたときに相手の山札のアーティファクトを使える効果）
+294	The Caretaker	has vigilance; ward 2; each.end{faced}: freecast nonland from=opp.library	
+295	The City on the Edge of Forever	chapter: - | draw 2, lose 2 @both | may(sac=my.creature.token: gain 5)	欠: 第1章（すべてのアーティファクトとクリーチャーを一時的に消す）
+296	The Destruction of Praxis	cast: pump -1/-1 x=names @each.creature, if(names>=6: token 2/1 klingon warrior haste x=2)	
+297	The Doctor, EMH	enters: counter 1 @my.creature, counter 1 @each.my.creature.countered	
+298	The Duras Sisters	dies: token 2/1 klingon warrior haste	
+299	The Holodeck	play permanent from=graveyard once	近: ゲームの外のカードは使えない（デッキリストにサイドボードがないため）
+300	The Inner Light	chapter: return 1 to=battlefield @my.graveyard.creature.green/creature.white | target @my.creature, this_turn(that.hits: draw 1 x=that.power) | gain 1 x=best.power, token treasure	
+301	The Measure of a Man	chapter: exile held @opp.artifact.nontoken/creature.nontoken | token clue | return 1 to=battlefield @held, gain 2	
+302	The Naked Time	chapter: search 1 basic.mountain to=battlefield.tapped | this_turn(creature.enters: counter 1 @it, keyword haste @it) | sacrifice @my.land	
+303	The Needs of the Many	cast{sac=my.creature}: keyword hexproof indestructible @each.my.creature, prevent	近: ダメージだけでなく、ライフを失う効果も防ぐ。プレイヤーの呪禁は扱わない
+304	The Traveler	has reach vigilance; buff +1/+0 x=names @self	
+305	The Unicomplex	mana B; enters.tapped{not lands>=2}; enters{untapped}: choose(return 1 to=library.top @my.graveyard.creature | surveil 1)	
+306	The Wrath of Khan	chapter: damage 4 @opp.creature, control haste until=end @that | may(exile=my.hand.card: draw 1) | sacrifice @opp.permanent.nontoken	
+307	There's Coffee in that Nebula	cast: dig 5 plains/permanent.nonland.mv<=3 to=hand rest=bottom; beam 2W	
+308	Those Old Scientists	chapter: draw 2, discard 2 | return 1 to=hand @my.graveyard.artifact/instant/sorcery | -	近: 第3章（墓地のカード2枚までを山札に戻す）を省く
+309	Torbran, Thane of Red Fell	buff +1/+0 @my.other.creature	近: 赤の発生源が与えるダメージを2点増やす代わりに、ほかのクリーチャーのパワーを1上げる
+310	Transporter Malfunction	cast: damage 3 @any; beam 3RRR	
+311	Tricorder	equip{1}: +1/+1; equipped.attacks: surveil 1	
+312	Troubling Tribbles	has cant_block; upkeep: copy @self	
+313	Type-2 Phaser	enters: stun 1 @opp.creature; equip{3}: +3/+0	
+314	U.S.S. Cerritos, Following Up	enters: token 1/1 officer x=2; station 6: has flying	
+315	U.S.S. Discovery, at Black Alert	enters/attacks: freecast nonland.mv<=5 from=my.library; station 6: has flying	
+316	U.S.S. Enterprise-A, Free Spirit	ward 2; enters: token 1/1 officer x=3; station 6: has flying lifelink	
+317	U.S.S. Enterprise-D, Galaxy-Class	charged{once}: impulse 1 until=end; station 7: has flying vigilance	
+318	U.S.S. Excelsior, Cutting Edge	enters: destroy @opp.creature.tapped; station 8: has flying	
+319	U.S.S. Reliant, From Hell's Heart	enters/hits: return 1 finality to=battlefield @my.graveyard.creature.mv<=4; station 10: has flying	
+320	U.S.S. Voyager, Lone Wanderer	enters: dig until land take=2 to=battlefield.tapped rest=bottom; station 8: has flying vigilance	
+321	Una Chin-Riley, Number One	you.attack{power>=8}: pump +2/+0 @my.creature.attacking, keyword first_strike @that	
+322	Unexplored Territory	mana C; act{1, tap, sac=self}: search 1 basic to=battlefield.tapped	
+323	V'Ger, the Intruder	has flying; enters/attacks: choose(draw 1 | pump -1/-0 until=next @each.opp.creature)	
+324	Vash, Freelance Archaeologist	upkeep: surveil 1; leaves.graveyard{once}: draw 1	
+325	Vengeance Mission	creature.dies: mark 1, if(mark>=7: lose 2 @opp else lose 1 @opp)	
+326	Vexing Drone	enters: tap @opp.creature	
+327	Vulcan	mana WU; enters.tapped; enters: gain 1	
+328	Vulcan Mind-Meld	cast: impulse 2 any_mana from=opp.library until=ever, impulse 1 any_mana until=ever @opp	
+329	Warp Core	enters: search 1 basic to=hand; act{1, tap, sorcery}: charge 2 @my.spacecraft	
+330	Warp Speed	lands_untapped; enters: search 1 basic/planet to=hand; act{7UU, sac=self, less=names}: draw 2	
+331	Watery Grave	mana UB; enters.tapped{unless life=2}	
+332	Wesley Crusher, Starfleet Cadet	has flash; enters: choose2(- | bounce @opp.creature.mv<=2 | keyword unblockable @my.creature | draw 2, discard 2)	欠: 呪文を打ち消す選択
+333	Will Riker, First in the Field	combat: dig until land take=2 to=battlefield until=end rest=bottom	
+334	Worf, Honor-Bound Warrior	you.attack{power>=8}: pump +1/+0 x=self.power @self; act{tap=2.artifact/creature, sorcery}: counter 1 @self	
+335	Worf, Intelligence Contractor	enters: control haste until=end @opp.creature.mv<=3	
+336	Xenobotanist	mana WUBRG	
+337	Xindi Surveyors	landfall: counter 1 @self	
+338	Year of Hell	chapter: draw 1 @both, damage 2 @both | draw 1 @both, damage 2 @both | draw 1 @both, damage 2 @both	
+339	Zefram Cochrane, Warp Pioneer	play artifact from=library.top once; enters.with charge 2 @my.spacecraft	
+340	Zero, Incorporeal Sensate	has lifelink; enters: take playable=2 @opp.hand.nonland	
