@@ -110,8 +110,8 @@
 106	Federation Resupply	cast: search 1 aura/equipment/spacecraft to=hand; beam 3W	
 107	Ferenginar	mana BG; enters.tapped; enters: gain 1	
 108	Final Frontier	cast: search 1 basic/planet to=battlefield.tapped; beam 1G	
-109	First Contact	cast: dig 4 permanent to=hand rest=graveyard	近: ゲームで最初に唱えた呪文のときの2点回復を省く
-110	Flare of Fortitude	cast: keyword hexproof indestructible @each.my.permanent, prevent	欠: 白のクリーチャーを生け贄に捧げて、マナを払わずに唱える方法
+109	First Contact	cast: mill 4, return 1 to=hand @milled.permanent	近: ゲームで最初に唱えた呪文のときの2点回復を省く
+110	Flare of Fortitude	cast: keyword hexproof indestructible @each.my.permanent, prevent	欠: 白のクリーチャーを生け贄に捧げて、マナを払わずに唱える方法。ライフを得ることは止めない
 111	Forest	mana G	
 112	Free Borg Revolutionaries	enters: pump +1/+1 @each.my.creature; landcycling 2	
 113	Fugitive Listener	enters: discard 1 @opp	
@@ -181,7 +181,7 @@
 177	Miles O'Brien, Transporter Ops	enters: bounce @my.other.artifact/creature; each.end{returned}: draw 1	
 178	Minamo, School at Water's Edge	mana U; act{U, tap}: untap @my.permanent.legendary	
 179	Mirror Universe Intrusion	cast: may(4UB: copy menace @each.opp.creature else copy menace @opp.creature)	
-180	Mogis, God of Slaughter	has indestructible not_creature; opp.upkeep: oppchoose(damage 2 @opp | sacrifice @opp.creature)	近: 信心は数えず、いつもクリーチャーではないものとする
+180	Mogis, God of Slaughter	has indestructible not_creature; opp.upkeep: if(count(opp.creature)>=1: oppchoose(damage 2 @opp | sacrifice @opp.creature) else damage 2 @opp)	近: 信心は数えず、いつもクリーチャーではないものとする
 181	Moopsy	has deathtouch; act{2}: keyword reach @self	
 182	Mountain	mana R	
 183	Mr. Spock, Science Officer	double draw	
@@ -189,7 +189,7 @@
 185	Munitions Enthusiast	has trample; dies: damage 1 @any	
 186	Neelix, Moral Support	enters: token food; gains: counter 1 @self	
 187	Ni'Var Science Academy	mana U; enters.tapped{not lands>=2}; enters{untapped}: choose(keyword flying @my.creature | surveil 1)	
-188	Nog, Ambitious Cadet	has menace; act{1}: if(not mark>=1: become 3/4 @self, mark 1); act{3}: if(mark>=1: mark 1); taps{mark>=1}: surveil 2; extra_land{mark>=2}; play{mark>=2} land from=graveyard	
+188	Nog, Ambitious Cadet	has menace; act{1}: if(stage==0: become 3/4 @self, stage 1); act{3}: if(stage==1: stage 2); taps{stage>=1}: surveil 2; extra_land{stage>=2}; play{stage>=2} land from=graveyard	
 189	Nyota Uhura, Communications	opp.casts{mv==2}: draw 1	近: 出すときに選ぶ数は、いつも2とする
 190	Oberth-Class Starship	enters: search 1 basic.plains to=hand; station 6: has flying	
 191	Obsidian Order Operative	dilemma: lose 1 @opp, gain 1	
@@ -229,14 +229,14 @@
 225	Risa	mana GW; enters.tapped; enters: gain 1	
 226	Rishkar, Peema Renegade	enters: counter 1 @2.my.creature; grant mana G @my.creature.countered	
 227	Rogue Artificial Intelligence	enters: choose(gain 3 | surveil 2); landcycling 2	
-228	Rok-Tahk, Budding Scientist	grant mana GG @my.creature; enters: token 0/1 ooze slug legendary indestructible	
+228	Rok-Tahk, Budding Scientist	grant mana G x=2 @my.creature; enters: token 0/1 ooze slug legendary indestructible	
 229	Romulan Bird-of-Prey	has hexproof{not creature}; casts.noncreature{not creature}: charge 2 @self; station 8: has flying	
 230	Romulus	mana UB; enters.tapped; enters: gain 1	
-231	Rules of Acquisition	cast: choose(control @opp.permanent.nonland, draw 3 @opp | give @my.permanent.nonland, draw 3)	
+231	Rules of Acquisition	cast: choose(control @opp.permanent.nonland, draw 3 @opp | if(count(my.permanent.nonland)>=1: give @my.permanent.nonland, draw 3))	
 232	Rutherford, Upgraded Ensign	enters: dig 6 artifact to=hand rest=bottom; casts.spacecraft: counter 1 @my.creature	
 233	Saavik, Stoic Student	has flash; enters: damage 1 x=types @opp.creature.fighting	
 234	Sacred Foundry	mana RW; enters.tapped{unless life=2}	
-235	Salt Vampire	has lifelink; enters: take @opp.hand.nonland, draw 1 @opp	
+235	Salt Vampire	has lifelink; enters: if(count(opp.hand.nonland)>=1: may(0: take @opp.hand.nonland, draw 1 @opp))	
 236	Sarcophagus, Ship of the Dead	buff +1/+0 @my.other.creature; creature.dies{not creature}: charge 1 @self; station 10: has flying	
 237	Sarek, Federation Ambassador	combat: draw 1 x=types/5, if(types>=15: counter 2 @each.my.creature)	
 238	Saru, Unthreatened	has flash; enters: keyword hexproof @my.other.creature	
@@ -286,7 +286,7 @@
 282	Tea, Earl Grey, Hot	enters: draw 1; act{2, tap, sac=self}: choose(damage 2 @opp | gain 3)	
 283	Tell Me What You See	enters: oppchoose(draw 1 | lose 4 @opp, surveil 1); dilemma: may(0: bounce @self)	
 284	Temple Garden	mana GW; enters.tapped{unless life=2}	
-285	Temporal Anomaly	mana C; act{3G, tap, sac=self}: dig 4 permanent to=hand rest=graveyard, token planet	
+285	Temporal Anomaly	mana C; act{3G, tap, sac=self}: mill 4, return 1 to=hand @milled.permanent, token planet	
 286	Temporal Conqueror	enters: mill 3, return 1 to=hand @my.graveyard.land else(token treasure)	
 287	Tenacious Drone	dies: token 1/1 borg artifact	
 288	Test of Conviction	cast: choose(counter 1 @each.my.creature | draw 1 @opp, draw 2)	
@@ -296,15 +296,15 @@
 292	Test of Priorities	cast: choose(surveil 2, draw 1 | flicker @my.creature)	
 293	Thada Adel, Acquisitor		欠: すべて（島渡りと、戦闘ダメージを与えたときに相手の山札のアーティファクトを使える効果）
 294	The Caretaker	has vigilance; ward 2; each.end{faced}: freecast nonland from=opp.library	
-295	The City on the Edge of Forever	chapter: - | draw 2, lose 2 @both | may(sac=my.creature.token: gain 5)	欠: 第1章（すべてのアーティファクトとクリーチャーを一時的に消す）
+295	The City on the Edge of Forever	chapter: - | draw 2, lose 2 @both | if(count(my.creature.token)>=1: sacrifice @my.creature.token, gain 5)	欠: 第1章（すべてのアーティファクトとクリーチャーを一時的に消す）
 296	The Destruction of Praxis	cast: pump -1/-1 x=names @each.creature, if(names>=6: token 2/1 klingon warrior haste x=2)	
 297	The Doctor, EMH	enters: counter 1 @my.creature, counter 1 @each.my.creature.countered	
 298	The Duras Sisters	dies: token 2/1 klingon warrior haste	
 299	The Holodeck	play permanent from=graveyard once	近: ゲームの外のカードは使えない（デッキリストにサイドボードがないため）
-300	The Inner Light	chapter: return 1 to=battlefield @my.graveyard.creature.green/creature.white | target @my.creature, this_turn(that.hits: draw 1 x=that.power) | gain 1 x=best.power, token treasure	
+300	The Inner Light	chapter: return 1 to=battlefield @my.graveyard.creature.green/creature.white | target @my.creature, this_turn(that.hits: draw 1 x=that.power) | gain 1 x=best.power, token treasure	近: 第2章で引く枚数は、与えたダメージではなく、そのクリーチャーのパワーの数
 301	The Measure of a Man	chapter: exile held @opp.artifact.nontoken/creature.nontoken | token clue | return 1 to=battlefield @held, gain 2	
 302	The Naked Time	chapter: search 1 basic.mountain to=battlefield.tapped | this_turn(creature.enters: counter 1 @it, keyword haste @it) | sacrifice @my.land	
-303	The Needs of the Many	cast{sac=my.creature}: keyword hexproof indestructible @each.my.creature, prevent	近: ダメージだけでなく、ライフを失う効果も防ぐ。プレイヤーの呪禁は扱わない
+303	The Needs of the Many	cast{sac=my.creature}: keyword hexproof indestructible @each.my.creature, prevent	近: ダメージだけでなく、ライフを失う効果も防ぐ。プレイヤーの呪禁は扱わない。唱えた後は、追放せずに墓地に置く
 304	The Traveler	has reach vigilance; buff +1/+0 x=names @self	
 305	The Unicomplex	mana B; enters.tapped{not lands>=2}; enters{untapped}: choose(return 1 to=library.top @my.graveyard.creature | surveil 1)	
 306	The Wrath of Khan	chapter: damage 4 @opp.creature, control haste until=end @that | may(exile=my.hand.card: draw 1) | sacrifice @opp.permanent.nontoken	

@@ -40,7 +40,7 @@
 - きっかけを `/` でつなぐと、どれが起きても働きます（`enters/attacks:`）。
 - 数は整数だけです。盤面で決まる数は `x=` に書き、前の数に掛けます。`draw 1 x=names` は、名前の違う土地の数だけ引きます。
 - `x=` の数は、その効果を行う直前に1回だけ数えます。前の効果で変わった分も数えるので、順番に気をつけます。
-- 相手の1体や1つを選ぶ効果（`@opp.…`）は、対象に取る効果として護法と呪禁を調べます。`each.…`、`@that`、`@it`、`@held`、`@enchanted` と、`sacrifice` は対象に取りません。
+- 相手のものを1つずつ選ぶ効果（`@opp.…` と、相手のクリーチャーを選んだ `@any`）は、対象に取る効果として護法と呪禁を調べます。`each.…`、`@that`、`@it`、`@held`、`@enchanted` と、`sacrifice` は対象に取りません。
 - 良い効果は自分のもの、悪い効果は相手のものに書きます。文章が「クリーチャー1体」でも、強化なら `@my.creature`、除去なら `@opp.creature` です。
 
 ## いつ
@@ -126,8 +126,8 @@
 | `dig N 種類 to=… rest=…` | 山札の上から N 枚を見て、種類に合う1枚を `to` へ、残りを `rest` へ置く。`take=2` は2枚、`take=all` は合うものすべて。`from=opp.library` は相手の山札 |
 | `dig until 種類 …` | 種類に合うものが `take` の枚数だけ出るまで、上からめくる |
 | `impulse N` | 山札の上から N 枚を追放し、期限まで使えるようにする。`impulse 1 nonland` は、土地でないカードが出るまで追放し、それを使う。`any_mana` は、どの色のマナでも唱えられる。`from=opp.library` は相手の山札から。`@opp` は、自分の山札から追放して相手が使う |
-| `freecast 種類 from=…` | 種類に合うものが出るまで山札の上から追放し、それをただで唱える。`from=my.library` なら残りを下に置き、`from=opp.library` なら追放したままにする |
-| `return N to=… @…` | 墓地のカード（`@held` なら追放してあるカード）を手札、場、山札の上か下に移す。`finality` は最終カウンターを、`counter=1` は +1/+1 カウンターを置いて出す |
+| `freecast 種類 from=…` | 種類に合うものが出るまで山札の上から追放し、それをただで唱える。唱えないことも選べる。`from=my.library`（発見）では、唱えなければ手札に加え、残りを下に置く。`from=opp.library` では、唱えないものも残りも追放したままにする |
+| `return N to=… @…` | 墓地か手札のカード（`@held` なら追放してあるカード）を、手札、場、山札の上か下に移す。場には、カードの持ち主が出す。`finality` は最終カウンターを、`counter=1` は +1/+1 カウンターを置いて出す |
 | `take @opp.hand.nonland` | 相手の手札を見て、1枚追放する。`playable=2` は、持ち主が2マナ多く払えば使える |
 | `exile N @…graveyard.…`、`exile N @my.hand.card` | 墓地か手札から追放する |
 
@@ -163,6 +163,7 @@
 | `counter N …` | +1/+1 カウンターを置く。クリーチャーでなければ何もしない。`counter double` は、いまある数と同じだけ置く |
 | `charge N …` | 蓄積カウンターを置く |
 | `mark N` | このカードに、数えるためのカウンターを置く（探索カウンターなど）。`mark clear` はすべて取り除く |
+| `stage N` | このカードの段階を N にする。起動型能力で段階が進むカードに使う。カウンターではない |
 | `become P/T @self` | もとのパワーとタフネスを変える |
 | `become copy counters @any.…` | このカードを、選んだもののコピーにする。カウンターも同じだけ置く |
 | `explore @it` | 探検を行う |
@@ -172,7 +173,7 @@
 
 | 語 | すること |
 |---|---|
-| `token 1/1 officer` | トークンを出す。`x=2` なら2体。`until=end` なら、次の終了時に生け贄に捧げる。`@opp` なら相手が出す |
+| `token 1/1 officer` | トークンを出す。`x=2` なら2体。`@opp` なら相手が出す |
 | `token treasure` | 名前の付いたトークンを出す。`treasure`（宝物）、`clue`（手掛かり）、`food`（食物）、`planet`（タップ状態の新惑星。好きな色のマナを出す土地） |
 | `copy … @…` | 選んだもののコピーをトークンで出す。`haste` などの性質を足せる。`tapped` はタップ状態。`@my.graveyard.…` なら、そのカードを追放してコピーを出す |
 | `add 色` | マナを加える。`add RG` は赤か緑、`x=2` なら2個 |
@@ -198,7 +199,7 @@
 |---|---|
 | `to=` | `hand`、`battlefield`、`battlefield.tapped`、`library.top`、`library.bottom`、`playable`（追放したまま、いつまでも使える） |
 | `rest=` | `bottom`、`graveyard`、`exile` |
-| `until=` | `end`、`next`、`leaves`、`ever`。`impulse` の `next` は、次の自分のターンの終わりまで |
+| `until=` | `end`、`next`、`leaves`、`ever`。出したもの（`token`、`copy`、`dig`）に付けた `end` は、次の終了時に生け贄に捧げる。`impulse` の `next` は、次の自分のターンの終わりまで |
 | `at=end` | 次の終了時に行う |
 | `charge=7` | 蓄積カウンターを置いて場に出す（`search` だけ） |
 
@@ -216,6 +217,7 @@
 | `@each.my.creature`、`@each.opp.creature`、`@each.creature` | 自分の、相手の、両方のすべて。`each.my.other` と `each.other` は、このカードを除く |
 | `@2.my.creature`、`@x.opp.creature` | 違う2体まで、X 体まで |
 | `@my.graveyard.…`、`@any.graveyard.…`、`@my.hand.…`、`@opp.hand.…` | 墓地や手札のカード |
+| `@milled.…` | 直前の `mill` で墓地に置いたカード |
 | `@opp.spell`、`@opp.spell.noncreature` | 相手が唱えた呪文 |
 
 種類と条件は `.` でつなぐと「かつ」、`/` でつなぐと「または」です。`.` が先に結び付き、範囲は全体にかかります。`@opp.artifact.mv<=3/enchantment.mv<=3` は、相手の、マナ総量3以下のアーティファクトかエンチャントです。
@@ -247,12 +249,12 @@
 |---|---|
 | `names>=N`、`types>=N`、`lands>=N`、`count(範囲)>=N` | 数が N 以上 |
 | `power>=8`、`self.power>=4` | 自分のクリーチャーのパワーの合計、このカードのパワー |
-| `mark>=N` | このカードの数えるためのカウンターの数 |
+| `mark>=N`、`stage>=N`、`stage==N` | このカードの、数えるためのカウンターの数、段階（始めは0） |
 | `life<=0` | 自分のライフ |
 | `mv==2` | きっかけになった呪文のマナ総量 |
 | `once`、`second_time` | このターンで、このカードの最初の1回、2回目 |
 | `my.turn` | 自分のターン |
-| `died`、`returned`、`faced` | このターンに、クリーチャーが死亡した、場のカードが自分の手札に戻った、自分がモードを選んだ |
+| `died`、`returned`、`faced` | このターンに、クリーチャーが死亡した、場のもの（トークンも）が自分の手札に戻った、自分がモードを選んだ |
 | `cast.noncreature`、`entered.equipment/spacecraft` | このターンに、自分がクリーチャーでない呪文を唱えた、自分の装備品か宇宙船が出た |
 | `self.attacked` | このカードがこのターンに攻撃した |
 | `cast`、`untapped` | 唱えて場に出た、アンタップ状態で場に出た |
@@ -263,13 +265,15 @@
 
 ## 常に働く能力
 
+`@my.…` は、合うもののすべてに働きます（オーラは、付けた1つだけ）。語のすぐ後に `{条件}` を付けると、満たすあいだだけ働きます（`cheaper{under_attack} 2`）。
+
 | 語 | 意味 |
 |---|---|
 | `has 性質 …` | このカードが性質を持つ。`has flying{my.turn}` のように条件を付けられる |
 | `mana 色` | タップして、書いた色のうち1色のマナを1個出す。`C` は無色。土地は色をすべてここに書く |
 | `enters.tapped` | タップ状態で出る。`{not lands>=2}` はほかの土地が2つ以上ないとき、`{unless life=2}` は2点払わないとき |
 | `buff +P/+T @…` | 修整する。`x=` も使える |
-| `grant 性質 @…` | 性質を与える。`grant mana G @…` は、そのクリーチャーがタップで緑マナを出せるようになる |
+| `grant 性質 @…` | 性質を与える。`grant mana G @…` は、そのクリーチャーがタップで緑マナを出せるようになる。`x=2` なら2個 |
 | `station N: 能力` | 宇宙船。蓄積カウンターが N 個以上のときだけ、その能力を持つ。いちばん大きい N で、アーティファクト・クリーチャーになる |
 | `equip{費用}: +P/+T` | 装備品 |
 | `aura +P/+T 性質 @…` | オーラ。書いた対象に付き、付いているあいだ修整する。性質だけでもよい |
@@ -280,14 +284,14 @@
 | `play 種類 from=…` | `graveyard` か `library.top` から使える。`once` は1ターンに1回、`finality` は最終カウンターを置いて出す。`play self` は、このカード自身 |
 | `extra_land`、`lands_untapped` | 土地をもう1つ置ける、自分の土地がアンタップ状態で出る |
 | `enters.with counter N @…`、`enters.with charge N @…` | カウンターを足して場に出る |
-| `double draw`、`double counter @…`、`double charge @…` | 引く枚数、置く +1/+1 カウンター、置く蓄積カウンターを2倍にする |
+| `double draw`、`double counter @…`、`double charge @…` | 引く枚数、置くカウンター（種類を問わない）、置く蓄積カウンターを2倍にする |
 | `twice attacks`、`twice gains`、`twice dies` | 攻撃、ライフを得ること、死亡で起きる自分のきっかけが、もう1回起きる |
 | `unblockable_by 種類` | その種類のクリーチャーにはブロックされない |
 | `survive @…` | +1/+1 カウンターのあるクリーチャーが破壊されるとき、代わりに +1/+1 カウンターとダメージをすべて取り除く |
 | `cant_lose{life<=0}` | ライフが0以下でも負けない。山札切れでは負ける |
 | `cant_sac treasure` | 宝物を生け贄に捧げられない（マナにもできない） |
 | `tokens_become 3/3 illusion artifact` | 自分が出すトークンは、すべてこのトークンになる |
-| `beam_all` | 自分の墓地のインスタントとソーサリーは、マナ・コストと同じ費用のビーム転送を持つ |
+| `beam_all` | 自分の墓地のインスタントとソーサリーは、マナ・コストと同じ費用のビーム転送を持つ。そのために、このカードを手札に戻すことはできない |
 
 ### 性質
 
@@ -303,8 +307,8 @@
 
 | | 土地でないカード | 使用枚数 | 土地 |
 |---|---:|---:|---:|
-| 文章どおり | 257枚 | 95.6% | 38枚 |
-| 近い効果で代えた（`近:`） | 22枚 | 3.6% | 0枚 |
+| 文章どおり | 256枚 | 95.5% | 38枚 |
+| 近い効果で代えた（`近:`） | 23枚 | 3.8% | 0枚 |
 | 入れていない能力がある（`欠:`） | 21枚 | 0.8% | 3枚 |
 
 - 実際のドラフトのデッキの84.1%は、`欠:` のカードを1枚も含みません。
@@ -312,7 +316,7 @@
 
 | | カード（使用枚数の多い順） |
 |---|---|
-| 近い効果で代えた | First Contact、Khaaaaaaaaaaaannn!、Tal Shiar Analyst、Species 8472、Culber and Stamets、Subcommander T'Pol、Nyota Uhura、Pure Energy、All Good Things . . .、The Holodeck、Q, Stacking the Deck、Lieutenant Commander Data、Those Old Scientists、Khan, Vengeful Heart、Dominion Infiltration、Kobayashi Maru Scenario、The Needs of the Many、Decree of Pain、Torbran、Mogis、Brazen Bluff、Bruvac |
+| 近い効果で代えた | First Contact、Khaaaaaaaaaaaannn!、Tal Shiar Analyst、Species 8472、Culber and Stamets、Subcommander T'Pol、Nyota Uhura、Pure Energy、All Good Things . . .、The Inner Light、The Holodeck、Q, Stacking the Deck、Lieutenant Commander Data、Those Old Scientists、Khan, Vengeful Heart、Dominion Infiltration、Kobayashi Maru Scenario、The Needs of the Many、Decree of Pain、Torbran、Mogis、Brazen Bluff、Bruvac |
 | 入れていない能力がある | Wesley Crusher、Gwyndala、Kira Nerys、Genesis Device、Captain Benjamin Sisko、The City on the Edge of Forever、Ertai Resurrected、Dathon, His Heart Open、Drivnod、Stella Lee、Flare of Fortitude |
 | 能力を何も書いていない | Kai Winn、Lwaxana Troi、Engineered Explosives、Peace in Our Time、Combadge、Sen Triplets、Infinite Diversity、Thada Adel、Sisay, Weatherlight Captain、Arcum Dagsson |
 | 入れていない能力がある土地 | Shizo, Death's Storehouse、Starfleet Academy、Talon Gates of Madara |
